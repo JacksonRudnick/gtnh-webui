@@ -19,7 +19,7 @@ pub async fn icon_png(State(state): State<AppState>, AxumPath(file): AxumPath<St
     {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let path = Path::new(&state.icons_dir).join(format!("{key}.png"));
+    let path = Path::new(&state.icons_dir).join(format!("{}.png", safe_name(key)));
     match std::fs::read(path) {
         Ok(bytes) => (
             [
@@ -31,4 +31,16 @@ pub async fn icon_png(State(state): State<AppState>, AxumPath(file): AxumPath<St
             .into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+fn safe_name(key: &str) -> String {
+    let mut out = String::new();
+    for byte in key.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }

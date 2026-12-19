@@ -15,15 +15,34 @@ import os
 import shutil
 import sqlite3
 import sys
+import urllib.request
 import zipfile
 
 
+def icon_filename(key):
+    out = []
+    for byte in key.encode("utf-8"):
+        if 48 <= byte <= 57 or 65 <= byte <= 90 or 97 <= byte <= 122 or byte in (46, 95, 45):
+            out.append(chr(byte))
+        else:
+            out.append(f"%{byte:02X}")
+    return "".join(out) + ".png"
+
+
 def load_keys(args):
+    if args.all:
+        return []
     if args.keys:
         with open(args.keys) as handle:
             return [line.strip() for line in handle if line.strip()]
+    if args.url:
+        url = args.url.rstrip("/")
+        if not url.endswith("/api/items"):
+            url += "/api/items"
+        with urllib.request.urlopen(url, timeout=30) as response:
+            return [item["key"] for item in json.load(response)]
     if not args.db or not os.path.exists(args.db):
-        raise SystemExit("pass --db path/to/webui.sqlite or --keys keys.txt")
+        raise SystemExit("pass --url https://your-site/ or --db path/to/webui.sqlite or --keys keys.txt")
     conn = sqlite3.connect(args.db)
     try:
         return [row[0] for row in conn.execute("SELECT key FROM items ORDER BY key")]
@@ -119,25 +138,23 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", help="path to webui.sqlite")
     parser.add_argument("--keys", help="newline-separated item keys file")
+    parser.add_argument("--url", help="site URL or /api/items endpoint to fetch keys from")
+    parser.add_argument("--all", action="store_true", help="export every item/block texture without needing keys")
     parser.add_argument("--mods", help="path to the GTNH mods folder")
     parser.add_argument("--assets", help="path to the Minecraft assets cache")
     parser.add_argument("--client-jar", action="append", default=[], help="extra jar such as the 1.7.10 Minecraft client jar")
     parser.add_argument("--out", default="webui-data/icons", help="output icons directory")
     args = parser.parse_args()
 
-    keys = load_keys(args)
     vanilla = index_assets_cache(args.assets) if args.assets else {}
     mods = index_mod_jars(args.mods, args.client_jar)
     os.makedirs(args.out, exist_ok=True)
-    matched = 0
-    missing = []
     jars = {}
-    for key in keys:
-        source = find_icon(key, vanilla, mods)
-        if not source:
-            missing.append(key)
-            continue
-        target = os.path.join(args.out, key + ".png")
+    written = 0
+
+    def copy_icon(source, key):
+        nonlocal written
+        target = os.path.join(args.out, icon_filename(key))
         if source[0] == "file":
             shutil.copyfile(source[1], target)
         else:
@@ -148,10 +165,29 @@ def main():
                 jars[jar_path] = archive
             with archive.open(entry) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)
-        matched += 1
+        written += 1
+
+    if args.all:
+        for (modid, stem), target_source in vanilla.items():
+            copy_icon(("file", target_source), f"{modid}:{stem}:0")
+        for (modid, stem), (_, jar_path, entry) in mods.items():
+            copy_icon(("jar", jar_path, entry), f"{modid}:{stem}:0")
+        for archive in jars.values():
+            archive.close()
+        print(f"wrote {written} item icons into {args.out}")
+        return 0
+
+    keys = load_keys(args)
+    missing = []
+    for key in keys:
+        source = find_icon(key, vanilla, mods)
+        if not source:
+            missing.append(key)
+            continue
+        copy_icon(source, key)
     for archive in jars.values():
         archive.close()
-    print(f"matched {matched}/{len(keys)} item icons into {args.out}")
+    print(f"matched {written}/{len(keys)} item icons into {args.out}")
     if missing:
         print("no texture file found for:")
         for key in missing[:80]:
