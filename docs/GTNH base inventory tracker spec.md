@@ -230,7 +230,7 @@ Four pages, built for a phone or second monitor while playing.
 
 ### Access
 
-- The ingest route listens on its own port that only the local network can reach. Do not put it behind the public hostname.
+- The ingest route listens on port 8787 inside the Docker network and is exposed only to other containers. Crafty reaches it at `http://gtnh-webui:8787/ingest/round`. Do not publish the port on the host or put it behind the public hostname.
 - The site is public, so Cloudflare Access makes each person sign in before anything loads. Only emails on our list get through. The tunnel alone does not do this. Only the tunnel may reach the site’s port, so nobody can go around the login.
 
 ### Item icons
@@ -344,6 +344,7 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | Question | Choice | Why | Status |
 | --- | --- | --- | --- |
 | Web app stack | Rust with SQLite in one Docker container | One small program and one file to back up | Agreed |
+| Web UI container | Compose service `gtnh-webui` on the same network as Crafty, ingest port 8787 internal only | Crafty reaches it at `http://gtnh-webui:8787/ingest/round` with no host port or firewall rule | Agreed |
 | Login | Cloudflare Access in front of the site | The tunnel is already in place, so there is no login code to write | Agreed |
 | Whose claims | One named team in config | Simplest, but only works if all 7 of us join the same team | Agreed |
 | Private stashes | Tracked unless someone runs `/stock ignore` | A forgotten chest is still found, but everyone must know about the command | Agreed |
@@ -359,7 +360,7 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | Container type | Saved with each container copy | Unloaded containers still send the right type | Agreed |
 | New items | `{key, name, ore}` for keys not in the last accepted snapshot | Names reach the site once without a second lookup | Agreed |
 | Stage 4 placeholders | `carried` empty, `rebase` false, `complete` true, `players_online` team count | Stage 5 adds carried and rebase | Agreed |
-| Throwaway receiver | `webui/receiver.py` | Prints each request and answers `200` until the web app exists | Agreed |
+| Throwaway receiver | `webui/receiver.py` in the `gtnh-webui` service | Prints each request and answers `200` until the web app exists | Agreed |
 | Empty rounds | Sent every interval with empty lists and `complete: true` | The web app needs a heartbeat to show data is current | Agreed |
 | Ingest status line | `/stock status` shows off, ok or unreachable with round number and age | Matches the spec commands table without showing the token or body | Agreed |
 | Rescan command | `/stock rescan` is op-only, marks the next round full and starts it on the next tick | Sends everything again on demand | Agreed |

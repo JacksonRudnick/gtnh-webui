@@ -98,16 +98,16 @@ Totals stay right when chunks unload and when the server restarts.
 
 Each round’s changes reach another program as JSON, in the format from the spec.
 
-- [ ] Start with a throwaway receiver: `webui/receiver.py` prints each request method, URL, headers and JSON body, then answers `200`. It runs as the `webui` service from `docker-compose.example.yml` using `webui/Dockerfile` on port 8787. Don’t wait for the real web app.
-- [ ] When a round ends, hand a finished, read-only copy to one background thread. That thread must never touch the world.
-- [ ] Set short connect and read timeouts, such as 3 seconds.
-- [ ] Send a full round first in each session, and again whenever the receiver answers `409`.
-- [ ] If a send fails, drop it and send a full round next time. Don’t queue old rounds.
-- [ ] Keep the URL and token in the config file. Never log the token. Turn sending off with an error log when a URL is set without a token.
-- [ ] Send a round every interval even when nothing changed, so the web app sees a heartbeat.
-- [ ] Show the ingest result in `/stock status` and add `/stock rescan` for operators.
-- [ ] Stop the thread in `FMLServerStoppingEvent`, or the server may hang on shutdown. Drop the pending snapshot and join for up to 1 second.
-- [ ] Swap the throwaway receiver for the real web app: save the round, then list and search items.
+- [x] Start with a throwaway receiver: `webui/receiver.py` prints each request method, URL, headers and JSON body, then answers `200`. It runs as the `gtnh-webui` service from `docker-compose.example.yml` using `webui/Dockerfile` on port 8787. Don’t wait for the real web app.
+- [x] When a round ends, hand a finished, read-only copy to one background thread. That thread must never touch the world.
+- [x] Set short connect and read timeouts, such as 3 seconds.
+- [x] Send a full round first in each session, and again whenever the receiver answers `409`.
+- [x] If a send fails, drop it and send a full round next time. Don’t queue old rounds.
+- [x] Keep the URL and token in the config file. Never log the token. Turn sending off with an error log when a URL is set without a token.
+- [x] Send a round every interval even when nothing changed, so the web app sees a heartbeat.
+- [x] Show the ingest result in `/stock status` and add `/stock rescan` for operators.
+- [x] Stop the thread in `FMLServerStoppingEvent`, or the server may hang on shutdown. Drop the pending snapshot and join for up to 1 second.
+- [ ] Swap the throwaway receiver for the real web app container: keep the `gtnh-webui` service name and port 8787, save the round, then list and search items.
 
 **Check:** stop the receiver for 10 minutes while playing. The game must not stutter, and the totals must be right again within one round of it coming back.
 

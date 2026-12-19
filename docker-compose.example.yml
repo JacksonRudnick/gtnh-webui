@@ -1,5 +1,5 @@
 services:
-  webui:
+  gtnh-webui:
     # Stage 4 receiver. Replace build with the real web UI image later.
     build:
       context: ./webui
