@@ -52,10 +52,25 @@ public class IngestProtocolTest {
 
     private static IngestSnapshot snapshot(Map<String, ContainerContents> containers,
         Map<String, ItemMetadata> metadata, Map<String, String> removals, int playersOnline, String timeIso) {
+        return snapshot(
+            containers,
+            metadata,
+            removals,
+            Collections.<String, Long>emptyMap(),
+            false,
+            playersOnline,
+            timeIso);
+    }
+
+    private static IngestSnapshot snapshot(Map<String, ContainerContents> containers,
+        Map<String, ItemMetadata> metadata, Map<String, String> removals, Map<String, Long> carried, boolean rebase,
+        int playersOnline, String timeIso) {
         return new IngestSnapshot(
             containers,
             metadata,
             removals,
+            carried,
+            rebase,
             playersOnline,
             Instant.parse(timeIso)
                 .toEpochMilli());
@@ -356,6 +371,122 @@ public class IngestProtocolTest {
         assertEquals(
             "ingotIron",
             ore.get(0)
+                .getAsString());
+    }
+
+    @Test
+    public void carriedTotalsRebaseAndCarriedOnlyItemsAreSent() {
+        IngestProtocol protocol = new IngestProtocol("b7c1");
+        Map<String, ItemMetadata> metadata = metadata(meta("minecraft:iron_ingot:0", "Iron Ingot", "ingotIron"));
+        Map<String, ContainerContents> containers = containers(
+            container("0:1:64:2", "vanilla_chest", "minecraft:iron_ingot:0", 1472));
+        IngestPost first = protocol.nextPost(
+            snapshot(containers, metadata, Collections.<String, String>emptyMap(), 1, "2026-12-27T02:14:00Z"));
+        protocol.onResult(first, IngestProtocol.Outcome.ACCEPTED);
+
+        Map<String, ItemMetadata> nextMetadata = metadata(
+            meta("minecraft:iron_ingot:0", "Iron Ingot", "ingotIron"),
+            meta("minecraft:diamond:0", "Diamond", "gemDiamond"));
+        Map<String, Long> carried = new LinkedHashMap<String, Long>();
+        carried.put("minecraft:iron_ingot:0", 64L);
+        carried.put("minecraft:diamond:0", 2L);
+        IngestPost second = protocol.nextPost(
+            snapshot(
+                containers,
+                nextMetadata,
+                Collections.<String, String>emptyMap(),
+                carried,
+                true,
+                2,
+                "2026-12-27T02:15:00Z"));
+
+        assertFalse(second.full);
+        JsonObject json = parse(second);
+        assertTrue(
+            json.get("rebase")
+                .getAsBoolean());
+        JsonArray carriedJson = json.get("carried")
+            .getAsJsonArray();
+        assertEquals(2, carriedJson.size());
+        assertEquals(
+            "minecraft:iron_ingot:0",
+            carriedJson.get(0)
+                .getAsJsonObject()
+                .get("key")
+                .getAsString());
+        assertEquals(
+            64,
+            carriedJson.get(0)
+                .getAsJsonObject()
+                .get("count")
+                .getAsLong());
+        JsonArray newItems = json.get("new_items")
+            .getAsJsonArray();
+        assertEquals(1, newItems.size());
+        assertEquals(
+            "minecraft:diamond:0",
+            newItems.get(0)
+                .getAsJsonObject()
+                .get("key")
+                .getAsString());
+        assertEquals(
+            "Diamond",
+            newItems.get(0)
+                .getAsJsonObject()
+                .get("name")
+                .getAsString());
+
+        protocol.onResult(second, IngestProtocol.Outcome.ACCEPTED);
+        IngestPost third = protocol.nextPost(
+            snapshot(
+                containers,
+                nextMetadata,
+                Collections.<String, String>emptyMap(),
+                carried,
+                false,
+                2,
+                "2026-12-27T02:16:00Z"));
+        assertEquals(
+            0,
+            parse(third).get("new_items")
+                .getAsJsonArray()
+                .size());
+        assertFalse(
+            parse(third).get("rebase")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void fullRoundIncludesCarriedItemsAndMetadata() {
+        IngestProtocol protocol = new IngestProtocol("b7c1");
+        Map<String, ItemMetadata> metadata = metadata(meta("minecraft:diamond:0", "Diamond", "gemDiamond"));
+        Map<String, Long> carried = new LinkedHashMap<String, Long>();
+        carried.put("minecraft:diamond:0", 5L);
+        IngestPost post = protocol.nextPost(
+            snapshot(
+                Collections.<String, ContainerContents>emptyMap(),
+                metadata,
+                Collections.<String, String>emptyMap(),
+                carried,
+                false,
+                1,
+                "2026-12-27T02:14:00Z"));
+
+        assertTrue(post.full);
+        JsonObject json = parse(post);
+        assertEquals(
+            1,
+            json.get("carried")
+                .getAsJsonArray()
+                .size());
+        JsonArray newItems = json.get("new_items")
+            .getAsJsonArray();
+        assertEquals(1, newItems.size());
+        assertEquals(
+            "minecraft:diamond:0",
+            newItems.get(0)
+                .getAsJsonObject()
+                .get("key")
                 .getAsString());
     }
 }

@@ -1,12 +1,25 @@
 services:
   gtnh-webui:
-    # Stage 4 receiver. Replace build with the real web UI image later.
     build:
       context: ./webui
       dockerfile: Dockerfile
     container_name: gtnh-webui
     restart: unless-stopped
+    environment:
+      INGEST_TOKEN: ${INGEST_TOKEN:?Set INGEST_TOKEN in an untracked .env file}
+      WEBUI_DB: /data/webui.sqlite
+    # 8787 is the mod's ingest route; 8686 is the site the tunnel points at.
     expose:
       - "8787"
+      - "8686"
+    networks:
+      - ingest
+      - site
     volumes:
       - ./webui-data:/data
+
+networks:
+  # Join Crafty (the mod's host) here so it can reach 8787.
+  ingest: {}
+  # Join only the tunnel here so nothing else can bypass Cloudflare Access on 8686.
+  site: {}

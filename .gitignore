@@ -98,8 +98,9 @@ addon.local.gradle.kts
 addon.late.local.gradle
 addon.late.local.gradle.kts
 
-# Web UI data #
+# Web UI #
 webui-data/
+webui/target/
 
 # Python #
 __pycache__/

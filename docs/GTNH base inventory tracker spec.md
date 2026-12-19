@@ -177,7 +177,7 @@ One `POST /ingest/round` per round, with a secret token in the header:
 - The mod sends a round every interval even when nothing changed, with empty lists and `complete: true`, so the web app can show that data is current.
 - `new_items` carries `{"key": "...", "name": "...", "ore": [...]}` for keys the last accepted snapshot did not have. The display name falls back to the key when blank. Item metadata is saved in world data.
 - `reason` is `broken`, `unclaimed` or `ignored`. Only `broken` can lead to logged use. The mod keeps removals in memory until the next send. A server restart starts a full round, so removals do not need to be saved.
-- `rebase` is true when one of the no-log events from the last section happened. In Stage 4 it is always `false`.
+- `rebase` is true when one of the no-log events from the last section happened since the previous accepted round. It rides on the next round; a full round also resets baselines.
 - `carried` is `[]` until Stage 5. `players_online` counts online members of the configured team. `complete` is always `true`.
 - The server thread hands a read-only snapshot of the whole store to one worker thread at round end. The worker owns the last accepted snapshot and the protocol state. A round that finishes during a send replaces the single pending snapshot, so no queue builds.
 - If round numbers skip, the web app answers `409` and the mod sends a full round next.
@@ -194,6 +194,7 @@ One SQLite file is enough for this amount of data.
 | `items` | Item | key, name, ore dictionary names |
 | `containers` | Container | id, type, dimension, x, y, z, label, last seen |
 | `contents` | Item in a container | container id, item key, count |
+| `carried` | Item carried by the team | item key, count |
 | `baselines` | Item | accepted total, previous round’s total |
 | `usage_hourly` | Item and hour | used, gained, was in stock |
 | `active_hours` | Hour | players online, any change |
@@ -359,8 +360,8 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | Protocol resets | Full round on first POST, after failure and after `409`; round increments on each POST | The web app rejects gaps and rebuilds without a queue | Agreed |
 | Container type | Saved with each container copy | Unloaded containers still send the right type | Agreed |
 | New items | `{key, name, ore}` for keys not in the last accepted snapshot | Names reach the site once without a second lookup | Agreed |
-| Stage 4 placeholders | `carried` empty, `rebase` false, `complete` true, `players_online` team count | Stage 5 adds carried and rebase | Agreed |
-| Throwaway receiver | `webui/receiver.py` in the `gtnh-webui` service | Prints each request and answers `200` until the web app exists | Agreed |
+| Stage 4 placeholders | `carried` empty, `rebase` false, `complete` true, `players_online` team count | Replaced in Stage 5 by real carried totals and rebase | Done |
+| Throwaway receiver | `webui/receiver.py` in the `gtnh-webui` service | Replaced in Stage 5 by the Rust web app in the same service | Done |
 | Empty rounds | Sent every interval with empty lists and `complete: true` | The web app needs a heartbeat to show data is current | Agreed |
 | Ingest status line | `/stock status` shows off, ok or unreachable with round number and age | Matches the spec commands table without showing the token or body | Agreed |
 | Rescan command | `/stock rescan` is op-only, marks the next round full and starts it on the next tick | Sends everything again on demand | Agreed |

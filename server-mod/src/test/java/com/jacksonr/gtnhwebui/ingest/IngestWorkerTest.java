@@ -60,7 +60,14 @@ public class IngestWorkerTest {
     }
 
     private static IngestSnapshot snapshot(long iron, long timeMillis) {
-        return new IngestSnapshot(containers(iron), metadata(), Collections.<String, String>emptyMap(), 1, timeMillis);
+        return new IngestSnapshot(
+            containers(iron),
+            metadata(),
+            Collections.<String, String>emptyMap(),
+            Collections.<String, Long>emptyMap(),
+            false,
+            1,
+            timeMillis);
     }
 
     private static JsonObject parse(String json) {

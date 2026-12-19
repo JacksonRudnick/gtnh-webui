@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Items - GTNH Stock</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 1rem; color: #222; }
+table { border-collapse: collapse; width: 100%; max-width: 60rem; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid #ddd; }
+.banner { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; border-radius: 4px; background: #eef; }
+.banner.stale { background: #fee; border: 1px solid #c99; }
+td.num, th.num { text-align: right; }
+a { color: #0645ad; }
+</style>
+</head>
+<body>
+<nav><a href="/items">Items</a></nav>
+<div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
+<h1>Items</h1>
+<form method="get" action="/items">
+<input type="search" name="q" value="{{ q }}" placeholder="Search items">
+<input type="hidden" name="sort" value="{{ sort }}">
+<button type="submit">Search</button>
+</form>
+<p>Sort: <a href="/items?q={{ q }}&sort=total">amount</a> | <a href="/items?q={{ q }}&sort=name">name</a></p>
+<table>
+<thead><tr><th>Item</th><th class="num">Total</th><th class="num">Stored</th><th class="num">Carried</th></tr></thead>
+<tbody>
+{% for item in items %}
+<tr>
+<td><a href="/items/{{ item.key }}">{{ item.name }}</a><br><small>{{ item.key }}</small></td>
+<td class="num">{{ item.total }}</td>
+<td class="num">{{ item.stored }}</td>
+<td class="num">{{ item.carried }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</body>
+</html>

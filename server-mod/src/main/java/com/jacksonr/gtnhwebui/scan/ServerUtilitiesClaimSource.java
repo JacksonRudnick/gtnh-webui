@@ -2,9 +2,16 @@ package com.jacksonr.gtnhwebui.scan;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+
+import com.jacksonr.gtnhwebui.data.ItemMetadata;
+import com.jacksonr.gtnhwebui.reader.PlayerInventoryReader;
 
 import serverutils.data.ClaimedChunk;
 import serverutils.data.ClaimedChunks;
@@ -77,5 +84,41 @@ final class ServerUtilitiesClaimSource implements ClaimSource {
             }
         }
         return count;
+    }
+
+    @Override
+    public List<String> memberIds(String teamId) {
+        ForgeTeam team = Universe.get()
+            .getTeam(teamId);
+        if (team == null || !team.isValid()) {
+            return Collections.emptyList();
+        }
+        List<String> ids = new ArrayList<String>();
+        for (ForgePlayer player : team.getMembers()) {
+            ids.add(
+                player.getId()
+                    .toString());
+        }
+        return ids;
+    }
+
+    @Override
+    public Map<String, Map<String, Long>> onlineInventories(String teamId, Map<String, ItemMetadata> metadata) {
+        ForgeTeam team = Universe.get()
+            .getTeam(teamId);
+        Map<String, Map<String, Long>> inventories = new LinkedHashMap<String, Map<String, Long>>();
+        if (team == null || !team.isValid()) {
+            return inventories;
+        }
+        for (ForgePlayer player : team.getMembers()) {
+            EntityPlayerMP entity = player.getNullablePlayer();
+            if (entity != null) {
+                inventories.put(
+                    player.getId()
+                        .toString(),
+                    PlayerInventoryReader.read(entity, metadata));
+            }
+        }
+        return inventories;
     }
 }

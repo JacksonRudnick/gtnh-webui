@@ -1,6 +1,9 @@
 package com.jacksonr.gtnhwebui.scan;
 
 import java.util.List;
+import java.util.Map;
+
+import com.jacksonr.gtnhwebui.data.ItemMetadata;
 
 interface ClaimSource {
 
@@ -15,4 +18,8 @@ interface ClaimSource {
     List<ChunkRef> claimedChunks(String teamId);
 
     int onlineMembers(String teamId);
+
+    List<String> memberIds(String teamId);
+
+    Map<String, Map<String, Long>> onlineInventories(String teamId, Map<String, ItemMetadata> metadata);
 }

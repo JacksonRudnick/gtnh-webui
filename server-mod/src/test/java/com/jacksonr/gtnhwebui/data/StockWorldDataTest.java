@@ -129,4 +129,40 @@ public class StockWorldDataTest {
             data.containers()
                 .isEmpty());
     }
+
+    @Test
+    public void carriedPlayersRoundTripAndMarkDirtyOnlyOnChange() {
+        StockWorldData data = new StockWorldData("test");
+        data.setDirty(false);
+        Map<String, Map<String, Long>> carried = new LinkedHashMap<String, Map<String, Long>>();
+        carried.put("uuid-a", items("minecraft:iron_ingot:0", 64));
+        carried.put("uuid-b", Collections.<String, Long>emptyMap());
+
+        data.setCarriedPlayers(carried);
+        assertTrue(data.isDirty());
+
+        NBTTagCompound tag = new NBTTagCompound();
+        data.writeToNBT(tag);
+        StockWorldData loaded = new StockWorldData("test");
+        loaded.readFromNBT(tag);
+        Map<String, Map<String, Long>> loadedCarried = loaded.carriedPlayers();
+        assertEquals(2, loadedCarried.size());
+        assertEquals(
+            Long.valueOf(64),
+            loadedCarried.get("uuid-a")
+                .get("minecraft:iron_ingot:0"));
+        assertTrue(
+            loadedCarried.get("uuid-b")
+                .isEmpty());
+        assertFalse(loaded.isDirty());
+
+        data.setDirty(false);
+        data.setCarriedPlayers(carried);
+        assertFalse(data.isDirty());
+
+        Map<String, Map<String, Long>> next = new LinkedHashMap<String, Map<String, Long>>();
+        next.put("uuid-a", items("minecraft:iron_ingot:0", 0));
+        data.setCarriedPlayers(next);
+        assertTrue(data.isDirty());
+    }
 }

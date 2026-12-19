@@ -34,3 +34,15 @@ jobs:
 
       - name: Build and test
         run: ./gradlew build
+
+  webui:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Test web UI
+        run: cargo test --locked

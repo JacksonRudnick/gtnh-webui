@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
@@ -31,6 +32,7 @@ import com.jacksonr.gtnhwebui.ingest.IngestSnapshot;
 import com.jacksonr.gtnhwebui.ingest.IngestStatus;
 import com.jacksonr.gtnhwebui.ingest.IngestWorker;
 import com.jacksonr.gtnhwebui.reader.ItemCounts;
+import com.jacksonr.gtnhwebui.reader.PlayerInventoryReader;
 import com.jacksonr.gtnhwebui.reader.StorageReader;
 import com.jacksonr.gtnhwebui.reader.StorageReaders;
 
@@ -51,6 +53,8 @@ public final class StockScanner {
     private final Set<String> claimedChunkKeys = new HashSet<String>();
     private final RoundState roundState = new RoundState();
     private final Map<String, ItemMetadata> itemMetadata = new LinkedHashMap<String, ItemMetadata>();
+    private CarriedState carried = new CarriedState();
+    private boolean pendingRebase;
 
     private ScanStore store = new ScanStore();
     private StockWorldData worldData;
@@ -93,6 +97,8 @@ public final class StockScanner {
         chunksTotal = 0;
         chunksProcessed = 0;
         itemMetadata.clear();
+        carried = new CarriedState();
+        pendingRebase = false;
         ingestWorker = null;
         if (Loader.isModLoaded("serverutilities")) {
             claimSource = new ServerUtilitiesClaimSource();
@@ -118,6 +124,10 @@ public final class StockScanner {
     }
 
     public void onServerStopping() {
+        if (initialized && claimSource != null && worldData != null) {
+            updateCarried();
+            persistCarried();
+        }
         if (ingestWorker != null) {
             ingestWorker.stop();
             ingestWorker = null;
@@ -147,6 +157,8 @@ public final class StockScanner {
         store.restore(worldData.containers(), worldData.ignoredIds());
         itemMetadata.clear();
         itemMetadata.putAll(worldData.itemMetadata());
+        carried = new CarriedState();
+        carried.restore(worldData.carriedPlayers());
     }
 
     private void persistAll() {
@@ -156,6 +168,13 @@ public final class StockScanner {
         worldData.setContainers(store.snapshot());
         worldData.setIgnoredIds(store.ignoredIds());
         worldData.setItemMetadata(itemMetadata);
+    }
+
+    private void persistCarried() {
+        if (worldData == null) {
+            return;
+        }
+        worldData.setCarriedPlayers(carried.snapshot());
     }
 
     private void persistChanged(Set<String> changedIds) {
@@ -256,12 +275,14 @@ public final class StockScanner {
 
     public void onChunkClaimed(int dim, int chunkX, int chunkZ) {
         ensureStoreLoaded();
+        pendingRebase = true;
         claimedChunkKeys.add(ContainerIds.chunkKey(dim, chunkX, chunkZ));
         roundDue = true;
     }
 
     public void onChunkUnclaimed(int dim, int chunkX, int chunkZ) {
         ensureStoreLoaded();
+        pendingRebase = true;
         String chunkKey = ContainerIds.chunkKey(dim, chunkX, chunkZ);
         claimedChunkKeys.remove(chunkKey);
         removeQueuedChunk(chunkKey);
@@ -281,6 +302,7 @@ public final class StockScanner {
             if (!store.ignore(id)) {
                 return false;
             }
+            pendingRebase = true;
             worldData.removeContainer(id);
             worldData.setIgnoredIds(store.ignoredIds());
             return true;
@@ -288,9 +310,67 @@ public final class StockScanner {
         if (!store.unignore(id)) {
             return false;
         }
+        pendingRebase = true;
         worldData.setIgnoredIds(store.ignoredIds());
         roundDue = true;
         return true;
+    }
+
+    public void onTeamMemberJoined(String uuid) {
+        if (!initialized) {
+            return;
+        }
+        ensureStoreLoaded();
+        if (carried.observeMember(uuid)) {
+            pendingRebase = true;
+            persistCarried();
+        }
+    }
+
+    public void onTeamMemberLeft(String uuid) {
+        if (!initialized) {
+            return;
+        }
+        ensureStoreLoaded();
+        pendingRebase = true;
+        if (carried.removePlayer(uuid)) {
+            persistCarried();
+        }
+    }
+
+    public void onMemberLoggedOut(String uuid, EntityPlayerMP player) {
+        if (!initialized || player == null) {
+            return;
+        }
+        ensureStoreLoaded();
+        Map<String, Long> items = PlayerInventoryReader.read(player, itemMetadata);
+        boolean changed = carried.putPlayer(uuid, items);
+        if (changed) {
+            persistCarried();
+        }
+        worldData.setItemMetadata(itemMetadata);
+    }
+
+    private void updateCarried() {
+        if (claimSource == null || teamId == null || !claimSource.universeReady()) {
+            return;
+        }
+        List<String> ids = claimSource.memberIds(teamId);
+        Set<String> current = new HashSet<String>(ids);
+        for (String id : ids) {
+            if (carried.observeMember(id)) {
+                pendingRebase = true;
+            }
+        }
+        if (carried.keepMembers(current)) {
+            pendingRebase = true;
+        }
+        Map<String, Map<String, Long>> online = claimSource.onlineInventories(teamId, itemMetadata);
+        for (Map.Entry<String, Map<String, Long>> entry : online.entrySet()) {
+            carried.putPlayer(entry.getKey(), entry.getValue());
+        }
+        worldData.setItemMetadata(itemMetadata);
+        persistCarried();
     }
 
     private void removeQueuedChunk(String chunkKey) {
@@ -468,12 +548,17 @@ public final class StockScanner {
         roundState.finishInto(store, claimedChunkKeys);
         long nowMillis = System.currentTimeMillis();
         lastRoundEpochMillis = Long.valueOf(nowMillis);
+        updateCarried();
         persistAll();
         if (ingestWorker != null) {
+            boolean rebase = pendingRebase;
+            pendingRebase = false;
             IngestSnapshot snapshot = new IngestSnapshot(
                 store.snapshot(),
                 new LinkedHashMap<String, ItemMetadata>(itemMetadata),
                 store.pendingRemovals(),
+                carried.totals(),
+                rebase,
                 claimSource != null ? claimSource.onlineMembers(teamId) : 0,
                 nowMillis);
             ingestWorker.submit(snapshot);

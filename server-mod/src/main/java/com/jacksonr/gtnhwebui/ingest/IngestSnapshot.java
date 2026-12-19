@@ -11,11 +11,13 @@ public final class IngestSnapshot {
     public final Map<String, ContainerContents> containers;
     public final Map<String, ItemMetadata> itemMetadata;
     public final Map<String, String> removals;
+    public final Map<String, Long> carried;
+    public final boolean rebase;
     public final int playersOnline;
     public final long timeMillis;
 
     public IngestSnapshot(Map<String, ContainerContents> containers, Map<String, ItemMetadata> itemMetadata,
-        Map<String, String> removals, int playersOnline, long timeMillis) {
+        Map<String, String> removals, Map<String, Long> carried, boolean rebase, int playersOnline, long timeMillis) {
         this.containers = new LinkedHashMap<String, ContainerContents>();
         for (ContainerContents record : containers.values()) {
             this.containers
@@ -23,6 +25,8 @@ public final class IngestSnapshot {
         }
         this.itemMetadata = new LinkedHashMap<String, ItemMetadata>(itemMetadata);
         this.removals = new LinkedHashMap<String, String>(removals);
+        this.carried = new LinkedHashMap<String, Long>(carried);
+        this.rebase = rebase;
         this.playersOnline = playersOnline;
         this.timeMillis = timeMillis;
     }

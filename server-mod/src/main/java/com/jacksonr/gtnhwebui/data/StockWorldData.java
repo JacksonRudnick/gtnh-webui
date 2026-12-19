@@ -24,6 +24,7 @@ public class StockWorldData extends WorldSavedData {
     private final Map<String, ContainerContents> containers = new LinkedHashMap<String, ContainerContents>();
     private final Set<String> ignored = new LinkedHashSet<String>();
     private final Map<String, ItemMetadata> itemMetadata = new LinkedHashMap<String, ItemMetadata>();
+    private final Map<String, Map<String, Long>> carried = new LinkedHashMap<String, Map<String, Long>>();
 
     public StockWorldData(String name) {
         super(name);
@@ -34,6 +35,7 @@ public class StockWorldData extends WorldSavedData {
         containers.clear();
         ignored.clear();
         itemMetadata.clear();
+        carried.clear();
 
         NBTTagList ignoredList = tag.getTagList("ignored", Constants.NBT.TAG_STRING);
         for (int i = 0; i < ignoredList.tagCount(); i++) {
@@ -59,6 +61,22 @@ public class StockWorldData extends WorldSavedData {
                 chunks.add(chunkList.getStringTagAt(j));
             }
             containers.put(id, new ContainerContents(id, entry.getString("type"), items, chunks, false));
+        }
+
+        NBTTagList carriedList = tag.getTagList("carried", Constants.NBT.TAG_COMPOUND);
+        for (int i = 0; i < carriedList.tagCount(); i++) {
+            NBTTagCompound entry = carriedList.getCompoundTagAt(i);
+            String uuid = entry.getString("uuid");
+            if (uuid.isEmpty()) {
+                continue;
+            }
+            Map<String, Long> items = new LinkedHashMap<String, Long>();
+            NBTTagList itemList = entry.getTagList("items", Constants.NBT.TAG_COMPOUND);
+            for (int j = 0; j < itemList.tagCount(); j++) {
+                NBTTagCompound item = itemList.getCompoundTagAt(j);
+                items.put(item.getString("key"), Long.valueOf(item.getLong("count")));
+            }
+            carried.put(uuid, items);
         }
 
         NBTTagList metadataList = tag.getTagList("item_metadata", Constants.NBT.TAG_COMPOUND);
@@ -125,6 +143,27 @@ public class StockWorldData extends WorldSavedData {
             metadataList.appendTag(entry);
         }
         tag.setTag("item_metadata", metadataList);
+
+        NBTTagList carriedList = new NBTTagList();
+        for (Map.Entry<String, Map<String, Long>> player : carried.entrySet()) {
+            NBTTagCompound entry = new NBTTagCompound();
+            entry.setString("uuid", player.getKey());
+            NBTTagList itemList = new NBTTagList();
+            for (Map.Entry<String, Long> item : player.getValue()
+                .entrySet()) {
+                NBTTagCompound itemTag = new NBTTagCompound();
+                itemTag.setString("key", item.getKey());
+                itemTag.setLong(
+                    "count",
+                    item.getValue() == null ? 0L
+                        : item.getValue()
+                            .longValue());
+                itemList.appendTag(itemTag);
+            }
+            entry.setTag("items", itemList);
+            carriedList.appendTag(entry);
+        }
+        tag.setTag("carried", carriedList);
     }
 
     public Map<String, ContainerContents> containers() {
@@ -141,6 +180,39 @@ public class StockWorldData extends WorldSavedData {
 
     public Map<String, ItemMetadata> itemMetadata() {
         return new LinkedHashMap<String, ItemMetadata>(itemMetadata);
+    }
+
+    public Map<String, Map<String, Long>> carriedPlayers() {
+        Map<String, Map<String, Long>> copy = new LinkedHashMap<String, Map<String, Long>>();
+        for (Map.Entry<String, Map<String, Long>> entry : carried.entrySet()) {
+            copy.put(entry.getKey(), new LinkedHashMap<String, Long>(entry.getValue()));
+        }
+        return copy;
+    }
+
+    public void setCarriedPlayers(Map<String, Map<String, Long>> next) {
+        if (sameCarried(carried, next)) {
+            return;
+        }
+        carried.clear();
+        for (Map.Entry<String, Map<String, Long>> entry : next.entrySet()) {
+            carried.put(entry.getKey(), new LinkedHashMap<String, Long>(entry.getValue()));
+        }
+        markDirty();
+    }
+
+    private static boolean sameCarried(Map<String, Map<String, Long>> a, Map<String, Map<String, Long>> b) {
+        if (!a.keySet()
+            .equals(b.keySet())) {
+            return false;
+        }
+        for (Map.Entry<String, Map<String, Long>> entry : a.entrySet()) {
+            if (!entry.getValue()
+                .equals(b.get(entry.getKey()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public void setContainers(Map<String, ContainerContents> next) {

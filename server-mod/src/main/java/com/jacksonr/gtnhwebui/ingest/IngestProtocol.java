@@ -61,8 +61,8 @@ public final class IngestProtocol {
         Map<String, ContainerContents> containersToSend = full ? snapshot.containers : changedContainers(snapshot);
         root.add("containers", containersJson(containersToSend));
         root.add("removed", full ? new JsonArray() : removedJson(snapshot));
-        root.add("carried", new JsonArray());
-        root.addProperty("rebase", false);
+        root.add("carried", carriedJson(snapshot));
+        root.addProperty("rebase", snapshot.rebase);
         root.add("new_items", newItemsJson(snapshot, newItemKeys(snapshot, full)));
         root.addProperty("complete", true);
         String json = new Gson().toJson(root);
@@ -103,6 +103,21 @@ public final class IngestProtocol {
         return changed;
     }
 
+    private static JsonArray carriedJson(IngestSnapshot snapshot) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, Long> entry : snapshot.carried.entrySet()) {
+            JsonObject item = new JsonObject();
+            item.addProperty("key", entry.getKey());
+            item.addProperty(
+                "count",
+                entry.getValue() == null ? 0L
+                    : entry.getValue()
+                        .longValue());
+            array.add(item);
+        }
+        return array;
+    }
+
     private JsonArray removedJson(IngestSnapshot snapshot) {
         JsonArray array = new JsonArray();
         for (String id : lastAccepted.containers.keySet()) {
@@ -124,6 +139,7 @@ public final class IngestProtocol {
             for (ContainerContents record : lastAccepted.containers.values()) {
                 acceptedKeys.addAll(record.items.keySet());
             }
+            acceptedKeys.addAll(lastAccepted.carried.keySet());
         }
         Set<String> keys = new LinkedHashSet<String>();
         for (ContainerContents record : snapshot.containers.values()) {
@@ -131,6 +147,11 @@ public final class IngestProtocol {
                 if (!acceptedKeys.contains(key)) {
                     keys.add(key);
                 }
+            }
+        }
+        for (String key : snapshot.carried.keySet()) {
+            if (!acceptedKeys.contains(key)) {
+                keys.add(key);
             }
         }
         return keys;
