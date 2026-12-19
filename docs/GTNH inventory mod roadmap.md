@@ -127,10 +127,10 @@ The mod sends what the team is carrying, so the web app can tell moving from usi
 
 Add these one at a time, in the order you will meet them in the pack. Each is one new reader and one test.
 
-- [ ] **Unsupported storage report.** Send the class and position of any `IInventory` block that has no reader. This tells you what to add next.
-- [ ] **GregTech super and quantum chests.** The block is an `IGregTechTileEntity`, and `getMetaTileEntity()` gives you the chest. Add the main count to slots 0 and 1.
-- [ ] **Ender Storage.** Use owner plus frequency as the shared ID.
-- [ ] **ME drives and chests.** Read each cell through `ICellRegistry`. Don’t use the network’s item list.
+- [x] **Unsupported storage report.** Send the class and position of any `IInventory` block that has no reader. This tells you what to add next.
+- [x] **GregTech super and quantum chests.** The block is an `IGregTechTileEntity`, and `getMetaTileEntity()` gives you the chest. Add the main count to slots 0 and 1.
+- [x] **Ender Storage.** Use owner plus frequency as the shared ID.
+- [x] **ME drives and chests.** Read each cell through `ICellRegistry`. Don’t use the network’s item list.
 
 **Check for ME:** move a full chest into an ME drive. Totals stay the same and no use is logged. Pass this before anyone moves the base into AE2.
 
