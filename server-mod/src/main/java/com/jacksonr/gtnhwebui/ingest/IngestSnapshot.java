@@ -1,0 +1,29 @@
+package com.jacksonr.gtnhwebui.ingest;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.jacksonr.gtnhwebui.data.ItemMetadata;
+import com.jacksonr.gtnhwebui.scan.ContainerContents;
+
+public final class IngestSnapshot {
+
+    public final Map<String, ContainerContents> containers;
+    public final Map<String, ItemMetadata> itemMetadata;
+    public final Map<String, String> removals;
+    public final int playersOnline;
+    public final long timeMillis;
+
+    public IngestSnapshot(Map<String, ContainerContents> containers, Map<String, ItemMetadata> itemMetadata,
+        Map<String, String> removals, int playersOnline, long timeMillis) {
+        this.containers = new LinkedHashMap<String, ContainerContents>();
+        for (ContainerContents record : containers.values()) {
+            this.containers
+                .put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+        }
+        this.itemMetadata = new LinkedHashMap<String, ItemMetadata>(itemMetadata);
+        this.removals = new LinkedHashMap<String, String>(removals);
+        this.playersOnline = playersOnline;
+        this.timeMillis = timeMillis;
+    }
+}
