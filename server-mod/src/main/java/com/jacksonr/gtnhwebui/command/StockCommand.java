@@ -39,7 +39,7 @@ public class StockCommand extends CommandBase {
 
     @Override
     public boolean canCommandSenderUseCommand(ICommandSender sender) {
-        return sender.canCommandSenderUseCommand(0, getCommandName());
+        return true;
     }
 
     @Override

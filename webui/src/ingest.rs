@@ -158,7 +158,7 @@ pub async fn handle_link(
 
 pub fn apply_link(conn: &mut Connection, link: &LinkIn, now: i64) -> rusqlite::Result<LinkOutcome> {
     let code = link.code.trim().to_ascii_uppercase();
-    let uuid = link.uuid.trim();
+    let uuid = link.uuid.trim().to_lowercase();
     let name = link.name.trim();
     if code.is_empty() || uuid.is_empty() || name.is_empty() {
         return Ok(LinkOutcome::BadRequest);
@@ -337,7 +337,7 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
     if let Some(players) = &round.players {
         let roster: BTreeSet<String> = players
             .iter()
-            .map(|player| player.uuid.trim().to_string())
+            .map(|player| player.uuid.trim().to_lowercase())
             .filter(|uuid| !uuid.is_empty())
             .collect();
         let mut linked = Vec::new();
@@ -360,7 +360,7 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
         }
         tx.execute("UPDATE players SET online = 0", [])?;
         for player in players {
-            let uuid = player.uuid.trim();
+            let uuid = player.uuid.trim().to_lowercase();
             let name = player.name.trim();
             if uuid.is_empty() || name.is_empty() {
                 continue;
@@ -375,7 +375,7 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
         }
     }
     for update in &round.status_updates {
-        let uuid = update.uuid.trim();
+        let uuid = update.uuid.trim().to_lowercase();
         if uuid.is_empty() {
             continue;
         }
