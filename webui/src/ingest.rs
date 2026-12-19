@@ -3,9 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use chrono::DateTime;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::db;
 use crate::AppState;
@@ -29,6 +32,10 @@ pub struct Round {
     pub new_items: Vec<NewItem>,
     #[serde(default)]
     pub unsupported: Vec<UnsupportedIn>,
+    #[serde(default)]
+    pub players: Option<Vec<PlayerIn>>,
+    #[serde(default)]
+    pub status_updates: Vec<StatusUpdateIn>,
     #[serde(default)]
     pub complete: bool,
 }
@@ -70,11 +77,123 @@ pub struct UnsupportedIn {
     pub class_name: String,
 }
 
+#[derive(Deserialize)]
+pub struct PlayerIn {
+    pub uuid: String,
+    pub name: String,
+    #[serde(default)]
+    pub online: bool,
+}
+
+#[derive(Deserialize)]
+pub struct StatusUpdateIn {
+    pub uuid: String,
+    pub status: String,
+}
+
+#[derive(Deserialize)]
+pub struct LinkIn {
+    pub code: String,
+    pub uuid: String,
+    pub name: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkOutcome {
+    Linked,
+    WrongCode,
+    Expired,
+    BadRequest,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Accepted,
     Conflict,
     BadRequest(&'static str),
+}
+
+pub async fn handle_link(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authorized(&headers, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let link: LinkIn = match serde_json::from_slice(&body) {
+        Ok(link) => link,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "reason": "bad request" })),
+            )
+                .into_response()
+        }
+    };
+    let mut conn = state.db.lock().unwrap();
+    match apply_link(&mut conn, &link, Utc::now().timestamp()) {
+        Ok(LinkOutcome::Linked) => Json(json!({ "ok": true })).into_response(),
+        Ok(LinkOutcome::WrongCode) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "reason": "Wrong code." })),
+        )
+            .into_response(),
+        Ok(LinkOutcome::Expired) => (
+            StatusCode::GONE,
+            Json(json!({ "ok": false, "reason": "Code expired." })),
+        )
+            .into_response(),
+        Ok(LinkOutcome::BadRequest) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "reason": "Missing code, uuid or name." })),
+        )
+            .into_response(),
+        Err(err) => {
+            eprintln!("Link failed: {err}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub fn apply_link(conn: &mut Connection, link: &LinkIn, now: i64) -> rusqlite::Result<LinkOutcome> {
+    let code = link.code.trim().to_ascii_uppercase();
+    let uuid = link.uuid.trim();
+    let name = link.name.trim();
+    if code.is_empty() || uuid.is_empty() || name.is_empty() {
+        return Ok(LinkOutcome::BadRequest);
+    }
+    let tx = conn.transaction()?;
+    let found: Option<(String, i64)> = tx
+        .query_row(
+            "SELECT email, expires_at FROM link_codes WHERE code = ?1",
+            params![code],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (email, expires_at) = match found {
+        Some(found) => found,
+        None => return Ok(LinkOutcome::WrongCode),
+    };
+    if expires_at <= now {
+        tx.execute("DELETE FROM link_codes WHERE code = ?1", params![code])?;
+        tx.commit()?;
+        return Ok(LinkOutcome::Expired);
+    }
+    tx.execute(
+        "UPDATE players SET email = NULL, linked_at = NULL WHERE email = ?1 AND uuid <> ?2",
+        params![email, uuid],
+    )?;
+    tx.execute(
+        "INSERT INTO players (uuid, name, email, linked_at, status, online, last_seen) \
+         VALUES (?1, ?2, ?3, ?4, '', 0, NULL) \
+         ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, email = excluded.email, \
+         linked_at = excluded.linked_at",
+        params![uuid, name, email, now],
+    )?;
+    tx.execute("DELETE FROM link_codes WHERE email = ?1", params![email])?;
+    tx.commit()?;
+    Ok(LinkOutcome::Linked)
 }
 
 pub async fn handle_round(
@@ -215,6 +334,57 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
             params![item.key, item.count],
         )?;
     }
+    if let Some(players) = &round.players {
+        let roster: BTreeSet<String> = players
+            .iter()
+            .map(|player| player.uuid.trim().to_string())
+            .filter(|uuid| !uuid.is_empty())
+            .collect();
+        let mut linked = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT uuid FROM players WHERE email IS NOT NULL AND email <> ''",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                linked.push(row?);
+            }
+        }
+        for uuid in linked {
+            if !roster.contains(&uuid) {
+                tx.execute(
+                    "UPDATE players SET email = NULL, linked_at = NULL WHERE uuid = ?1",
+                    params![uuid],
+                )?;
+            }
+        }
+        tx.execute("UPDATE players SET online = 0", [])?;
+        for player in players {
+            let uuid = player.uuid.trim();
+            let name = player.name.trim();
+            if uuid.is_empty() || name.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO players (uuid, name, online, last_seen, status) \
+                 VALUES (?1, ?2, ?3, CASE WHEN ?3 = 1 THEN ?4 ELSE NULL END, '') \
+                 ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, online = excluded.online, \
+                 last_seen = CASE WHEN excluded.online = 1 THEN excluded.last_seen ELSE players.last_seen END",
+                params![uuid, name, player.online as i64, time_secs],
+            )?;
+        }
+    }
+    for update in &round.status_updates {
+        let uuid = update.uuid.trim();
+        if uuid.is_empty() {
+            continue;
+        }
+        let status = truncate_chars(update.status.trim(), 60);
+        tx.execute(
+            "UPDATE players SET status = ?1 WHERE uuid = ?2",
+            params![status, uuid],
+        )?;
+    }
     tx.execute("DELETE FROM unsupported", [])?;
     for entry in &round.unsupported {
         let (dim, x, y, z) = parse_position(&entry.id);
@@ -236,6 +406,10 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
     )?;
     tx.commit()?;
     Ok(Outcome::Accepted)
+}
+
+fn truncate_chars(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
 }
 
 fn ensure_item_key(conn: &Connection, key: &str) -> rusqlite::Result<()> {

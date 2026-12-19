@@ -29,7 +29,7 @@ public class StockCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/stock inspect | /stock status | /stock ignore | /stock rescan";
+        return "/stock inspect | /stock status | /stock ignore | /stock rescan | /stock link <code> | /stock me [text]";
     }
 
     @Override
@@ -44,6 +44,17 @@ public class StockCommand extends CommandBase {
 
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
+        if (args.length == 0) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        if (args[0].equalsIgnoreCase("link")) {
+            link(sender, args);
+            return;
+        }
+        if (args[0].equalsIgnoreCase("me")) {
+            me(sender, args);
+            return;
+        }
         if (args.length != 1) {
             throw new WrongUsageException(getCommandUsage(sender));
         }
@@ -69,6 +80,49 @@ public class StockCommand extends CommandBase {
             return;
         }
         throw new WrongUsageException(getCommandUsage(sender));
+    }
+
+    private void link(ICommandSender sender, String[] args) {
+        if (args.length != 2) {
+            throw new WrongUsageException("/stock link <code>");
+        }
+        EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+        String uuid = player.getUniqueID()
+            .toString();
+        StockScanner scanner = StockScanner.instance();
+        if (!scanner.isTeamMember(uuid)) {
+            reply(player, "You are not in the tracked team.");
+            return;
+        }
+        String code = args[1].trim();
+        String error = scanner.requestLink(uuid, player.getCommandSenderName(), code);
+        if (error != null) {
+            reply(player, error);
+            return;
+        }
+        reply(player, "Checking link code...");
+    }
+
+    private void me(ICommandSender sender, String[] args) {
+        EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+        String uuid = player.getUniqueID()
+            .toString();
+        StockScanner scanner = StockScanner.instance();
+        if (!scanner.isTeamMember(uuid)) {
+            reply(player, "You are not in the tracked team.");
+            return;
+        }
+        String status = StatusLine.join(args, 1);
+        if (StatusLine.tooLong(status)) {
+            reply(player, "Status line must be 60 characters or fewer.");
+            return;
+        }
+        scanner.setPlayerStatus(uuid, status);
+        if (status.isEmpty()) {
+            reply(player, "Status line cleared.");
+        } else {
+            reply(player, "Status line set.");
+        }
     }
 
     private static void requirePermission(ICommandSender sender) {

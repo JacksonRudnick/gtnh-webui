@@ -12,10 +12,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.IInventory;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentText;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
@@ -27,11 +30,14 @@ import com.jacksonr.gtnhwebui.GtnhWebUiMod;
 import com.jacksonr.gtnhwebui.command.StatusModel;
 import com.jacksonr.gtnhwebui.data.ItemMetadata;
 import com.jacksonr.gtnhwebui.data.StockWorldData;
+import com.jacksonr.gtnhwebui.data.TeamMember;
 import com.jacksonr.gtnhwebui.ingest.HttpIngestTransport;
 import com.jacksonr.gtnhwebui.ingest.IngestProtocol;
 import com.jacksonr.gtnhwebui.ingest.IngestSnapshot;
 import com.jacksonr.gtnhwebui.ingest.IngestStatus;
+import com.jacksonr.gtnhwebui.ingest.IngestUrls;
 import com.jacksonr.gtnhwebui.ingest.IngestWorker;
+import com.jacksonr.gtnhwebui.ingest.LinkClient;
 import com.jacksonr.gtnhwebui.reader.ItemCounts;
 import com.jacksonr.gtnhwebui.reader.PlayerInventoryReader;
 import com.jacksonr.gtnhwebui.reader.StorageReader;
@@ -55,6 +61,10 @@ public final class StockScanner {
     private final RoundState roundState = new RoundState();
     private final UnsupportedReports unsupportedReports = new UnsupportedReports();
     private final Map<String, ItemMetadata> itemMetadata = new LinkedHashMap<String, ItemMetadata>();
+    private final Map<String, String> playerStatus = new LinkedHashMap<String, String>();
+    private final Map<String, Long> playerStatusRevisions = new LinkedHashMap<String, Long>();
+    private final PendingLinks pendingLinks = new PendingLinks();
+    private final ConcurrentLinkedQueue<LinkResult> linkResults = new ConcurrentLinkedQueue<LinkResult>();
     private CarriedState carried = new CarriedState();
     private boolean pendingRebase;
 
@@ -100,6 +110,10 @@ public final class StockScanner {
         chunksTotal = 0;
         chunksProcessed = 0;
         itemMetadata.clear();
+        playerStatus.clear();
+        playerStatusRevisions.clear();
+        pendingLinks.clear();
+        linkResults.clear();
         carried = new CarriedState();
         pendingRebase = false;
         ingestWorker = null;
@@ -232,6 +246,7 @@ public final class StockScanner {
         if (event.phase != TickEvent.Phase.START) {
             return;
         }
+        deliverLinkResults();
         if (disabled || !ensureReady()) {
             return;
         }
@@ -570,6 +585,78 @@ public final class StockScanner {
         return new ContainerContents(id, reader.type(te), counts.counts(), locations, true);
     }
 
+    public boolean isTeamMember(String uuid) {
+        if (disabled || uuid == null) {
+            return false;
+        }
+        if (!ensureReady()) {
+            return false;
+        }
+        return claimSource != null && teamId != null
+            && claimSource.memberIds(teamId)
+                .contains(uuid);
+    }
+
+    public void setPlayerStatus(String uuid, String status) {
+        if (uuid != null) {
+            playerStatus.put(uuid, status == null ? "" : status);
+            Long previous = playerStatusRevisions.get(uuid);
+            long next = previous == null ? 1L : previous.longValue() + 1L;
+            playerStatusRevisions.put(uuid, Long.valueOf(next));
+        }
+    }
+
+    public String requestLink(final String uuid, final String name, final String code) {
+        if (Config.ingestUrl.isEmpty() || Config.ingestToken.isEmpty()) {
+            return "Linking is disabled.";
+        }
+        if (!pendingLinks.tryStart(uuid)) {
+            return "A link request is already in progress.";
+        }
+        final String url = IngestUrls.sibling(Config.ingestUrl, "link");
+        final String token = Config.ingestToken;
+        Thread thread = new Thread(new Runnable() {
+
+            @Override
+            public void run() {
+                try {
+                    LinkClient.Result result = LinkClient.post(url, token, code, uuid, name);
+                    linkResults.add(new LinkResult(uuid, result.message()));
+                } finally {
+                    pendingLinks.finish(uuid);
+                }
+            }
+        }, "gtnhwebui-link");
+        thread.setDaemon(true);
+        thread.start();
+        return null;
+    }
+
+    private void deliverLinkResults() {
+        LinkResult result = linkResults.poll();
+        if (result == null) {
+            return;
+        }
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null) {
+            return;
+        }
+        while (result != null) {
+            for (Object object : server.getConfigurationManager().playerEntityList) {
+                if (object instanceof EntityPlayerMP) {
+                    EntityPlayerMP player = (EntityPlayerMP) object;
+                    if (player.getUniqueID()
+                        .toString()
+                        .equals(result.uuid)) {
+                        player.addChatMessage(new ChatComponentText(result.message));
+                        break;
+                    }
+                }
+            }
+            result = linkResults.poll();
+        }
+    }
+
     public void requestFullRescan() {
         if (ingestWorker != null) {
             ingestWorker.requestFull();
@@ -590,6 +677,8 @@ public final class StockScanner {
         if (ingestWorker != null) {
             boolean rebase = pendingRebase;
             pendingRebase = false;
+            List<TeamMember> players = claimSource != null && teamId != null ? claimSource.teamMembers(teamId)
+                : Collections.<TeamMember>emptyList();
             IngestSnapshot snapshot = new IngestSnapshot(
                 store.snapshot(),
                 new LinkedHashMap<String, ItemMetadata>(itemMetadata),
@@ -598,7 +687,10 @@ public final class StockScanner {
                 rebase,
                 claimSource != null ? claimSource.onlineMembers(teamId) : 0,
                 nowMillis,
-                unsupported);
+                unsupported,
+                players,
+                new LinkedHashMap<String, String>(playerStatus),
+                new LinkedHashMap<String, Long>(playerStatusRevisions));
             ingestWorker.submit(snapshot);
         }
         scanning = false;

@@ -16,6 +16,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jacksonr.gtnhwebui.data.ItemMetadata;
+import com.jacksonr.gtnhwebui.data.TeamMember;
 import com.jacksonr.gtnhwebui.scan.ContainerContents;
 
 public class IngestProtocolTest {
@@ -531,5 +532,106 @@ public class IngestProtocolTest {
             parse(second).get("unsupported")
                 .getAsJsonArray()
                 .size());
+    }
+
+    @Test
+    public void playersRideAlongAndOnlyChangedStatusUpdatesAreSent() {
+        IngestProtocol protocol = new IngestProtocol("b7c1");
+        java.util.List<TeamMember> players = Arrays
+            .asList(new TeamMember("u1", "Alice", true), new TeamMember("u2", "Bob", false));
+        Map<String, String> statuses = new LinkedHashMap<String, String>();
+        statuses.put("u1", "mining titanium");
+        Map<String, Long> revisions = new LinkedHashMap<String, Long>();
+        revisions.put("u1", 1L);
+        IngestSnapshot first = snapshot(players, statuses, revisions, "2026-12-27T02:14:00Z");
+        IngestPost firstPost = protocol.nextPost(first);
+        protocol.onResult(firstPost, IngestProtocol.Outcome.ACCEPTED);
+
+        JsonObject firstJson = parse(firstPost);
+        assertEquals(
+            2,
+            firstJson.get("players")
+                .getAsJsonArray()
+                .size());
+        assertEquals(
+            "Alice",
+            firstJson.get("players")
+                .getAsJsonArray()
+                .get(0)
+                .getAsJsonObject()
+                .get("name")
+                .getAsString());
+        JsonArray firstStatus = firstJson.get("status_updates")
+            .getAsJsonArray();
+        assertEquals(1, firstStatus.size());
+        assertEquals(
+            "mining titanium",
+            firstStatus.get(0)
+                .getAsJsonObject()
+                .get("status")
+                .getAsString());
+
+        JsonObject secondJson = parse(
+            protocol.nextPost(snapshot(players, statuses, revisions, "2026-12-27T02:15:00Z")));
+        assertEquals(
+            0,
+            secondJson.get("status_updates")
+                .getAsJsonArray()
+                .size());
+        assertEquals(
+            2,
+            secondJson.get("players")
+                .getAsJsonArray()
+                .size());
+
+        Map<String, Long> repeatedRevision = new LinkedHashMap<String, Long>();
+        repeatedRevision.put("u1", 2L);
+        JsonObject thirdJson = parse(
+            protocol.nextPost(snapshot(players, statuses, repeatedRevision, "2026-12-27T02:16:00Z")));
+        JsonArray repeated = thirdJson.get("status_updates")
+            .getAsJsonArray();
+        assertEquals(1, repeated.size());
+        assertEquals(
+            "mining titanium",
+            repeated.get(0)
+                .getAsJsonObject()
+                .get("status")
+                .getAsString());
+        protocol.onResult(
+            protocol.nextPost(snapshot(players, statuses, repeatedRevision, "2026-12-27T02:17:00Z")),
+            IngestProtocol.Outcome.ACCEPTED);
+
+        Map<String, String> cleared = new LinkedHashMap<String, String>();
+        cleared.put("u1", "");
+        Map<String, Long> clearedRevision = new LinkedHashMap<String, Long>();
+        clearedRevision.put("u1", 3L);
+        JsonArray updated = parse(
+            protocol.nextPost(snapshot(players, cleared, clearedRevision, "2026-12-27T02:18:00Z")))
+                .get("status_updates")
+                .getAsJsonArray();
+        assertEquals(1, updated.size());
+        assertEquals(
+            "",
+            updated.get(0)
+                .getAsJsonObject()
+                .get("status")
+                .getAsString());
+    }
+
+    private static IngestSnapshot snapshot(java.util.List<TeamMember> players, Map<String, String> statuses,
+        Map<String, Long> revisions, String timeIso) {
+        return new IngestSnapshot(
+            Collections.<String, ContainerContents>emptyMap(),
+            Collections.<String, ItemMetadata>emptyMap(),
+            Collections.<String, String>emptyMap(),
+            Collections.<String, Long>emptyMap(),
+            false,
+            1,
+            Instant.parse(timeIso)
+                .toEpochMilli(),
+            Collections.<String, String>emptyMap(),
+            players,
+            statuses,
+            revisions);
     }
 }

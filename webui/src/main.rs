@@ -2,7 +2,9 @@ use std::env;
 use std::future::IntoFuture;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use gtnh_webui::auth::AuthConfig;
 use gtnh_webui::{db, ingest_router, site_router, AppState};
 use tokio::net::TcpListener;
 
@@ -21,9 +23,28 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let auth = match AuthConfig::from_env() {
+        Ok(auth) => auth,
+        Err(err) => {
+            eprintln!("Auth config error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let http = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
+        Ok(http) => http,
+        Err(err) => {
+            eprintln!("HTTP client error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mojang_profile_base = env::var("MOJANG_PROFILE_BASE")
+        .unwrap_or_else(|_| "https://sessionserver.mojang.com".to_string());
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
         token,
+        auth,
+        http,
+        mojang_profile_base,
     };
     let ingest_addr = env::var("INGEST_ADDR").unwrap_or_else(|_| "0.0.0.0:8787".to_string());
     let site_addr = env::var("SITE_ADDR").unwrap_or_else(|_| "0.0.0.0:8686".to_string());

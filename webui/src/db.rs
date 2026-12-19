@@ -58,6 +58,27 @@ CREATE TABLE unsupported (
     z INTEGER,
     last_seen INTEGER NOT NULL
 );
+"#,
+    r#"
+CREATE TABLE players (
+    uuid TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE,
+    linked_at INTEGER,
+    status TEXT NOT NULL DEFAULT '',
+    online INTEGER NOT NULL DEFAULT 0,
+    last_seen INTEGER
+);
+CREATE TABLE link_codes (
+    code TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE faces (
+    uuid TEXT PRIMARY KEY,
+    png BLOB NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
 "#];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {

@@ -13,6 +13,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.jacksonr.gtnhwebui.data.ItemMetadata;
+import com.jacksonr.gtnhwebui.data.TeamMember;
 import com.jacksonr.gtnhwebui.scan.ContainerContents;
 
 public final class IngestProtocol {
@@ -65,6 +66,8 @@ public final class IngestProtocol {
         root.addProperty("rebase", snapshot.rebase);
         root.add("new_items", newItemsJson(snapshot, newItemKeys(snapshot, full)));
         root.add("unsupported", unsupportedJson(snapshot));
+        root.add("players", playersJson(snapshot));
+        root.add("status_updates", statusUpdatesJson(snapshot));
         root.addProperty("complete", true);
         String json = new Gson().toJson(root);
         return new IngestPost(round, full, json, snapshot);
@@ -106,6 +109,34 @@ public final class IngestProtocol {
             }
         }
         return changed;
+    }
+
+    private static JsonArray playersJson(IngestSnapshot snapshot) {
+        JsonArray array = new JsonArray();
+        for (TeamMember player : snapshot.players) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("uuid", player.uuid);
+            entry.addProperty("name", player.name);
+            entry.addProperty("online", player.online);
+            array.add(entry);
+        }
+        return array;
+    }
+
+    private JsonArray statusUpdatesJson(IngestSnapshot snapshot) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, String> entry : snapshot.statusUpdates.entrySet()) {
+            Long revision = snapshot.statusRevisions.get(entry.getKey());
+            Long previousRevision = lastAccepted == null ? null : lastAccepted.statusRevisions.get(entry.getKey());
+            if (lastAccepted != null && revision != null && revision.equals(previousRevision)) {
+                continue;
+            }
+            JsonObject update = new JsonObject();
+            update.addProperty("uuid", entry.getKey());
+            update.addProperty("status", entry.getValue());
+            array.add(update);
+        }
+        return array;
     }
 
     private static JsonArray unsupportedJson(IngestSnapshot snapshot) {

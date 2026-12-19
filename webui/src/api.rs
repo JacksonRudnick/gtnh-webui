@@ -430,7 +430,7 @@ fn carried_totals(conn: &Connection) -> rusqlite::Result<BTreeMap<String, i64>> 
     Ok(map)
 }
 
-fn format_time(secs: i64) -> String {
+pub(crate) fn format_time(secs: i64) -> String {
     DateTime::from_timestamp(secs, 0)
         .map(|dt| dt.format("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|| secs.to_string())

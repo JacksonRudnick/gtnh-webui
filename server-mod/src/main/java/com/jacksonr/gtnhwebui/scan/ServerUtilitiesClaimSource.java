@@ -11,6 +11,7 @@ import java.util.Set;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 import com.jacksonr.gtnhwebui.data.ItemMetadata;
+import com.jacksonr.gtnhwebui.data.TeamMember;
 import com.jacksonr.gtnhwebui.reader.PlayerInventoryReader;
 
 import serverutils.data.ClaimedChunk;
@@ -100,6 +101,25 @@ final class ServerUtilitiesClaimSource implements ClaimSource {
                     .toString());
         }
         return ids;
+    }
+
+    @Override
+    public List<TeamMember> teamMembers(String teamId) {
+        ForgeTeam team = Universe.get()
+            .getTeam(teamId);
+        if (team == null || !team.isValid()) {
+            return Collections.emptyList();
+        }
+        List<TeamMember> members = new ArrayList<TeamMember>();
+        for (ForgePlayer player : team.getMembers()) {
+            members.add(
+                new TeamMember(
+                    player.getId()
+                        .toString(),
+                    player.getName(),
+                    player.isOnline()));
+        }
+        return members;
     }
 
     @Override
