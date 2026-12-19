@@ -6,6 +6,7 @@ import net.minecraftforge.common.config.Configuration;
 
 public class Config {
 
+    public static boolean scanEnabled = true;
     public static String teamId = "";
     public static int scanIntervalSeconds = 60;
     public static float tickBudgetMs = 1.0F;
@@ -15,6 +16,11 @@ public class Config {
     public static void synchronizeConfiguration(File configFile) {
         Configuration configuration = new Configuration(configFile);
 
+        scanEnabled = configuration.getBoolean(
+            "scanEnabled",
+            Configuration.CATEGORY_GENERAL,
+            scanEnabled,
+            "Set to false to turn scanning and ingest off without removing the mod.");
         teamId = configuration
             .getString(
                 "teamId",

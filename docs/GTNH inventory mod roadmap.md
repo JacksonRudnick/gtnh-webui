@@ -161,21 +161,12 @@ Linked players can add, take and finish tasks. Everyone else can only read them.
 
 ## Stage 9: Quests
 
-The site shows the shared party’s quest progress, updated as quests are finished.
-
-- [ ] Add the quest book to `dependencies.gradle`: `BetterQuesting:3.8.96-GTNH`, the version 2.9.3 ships.
-- [ ] First, on the test server, make a party of two players and finish a quest. Confirm the progress is stored for the party, not each player.
-- [ ] On server start, send the quest list to `POST /ingest/quests`. Skip it if a hash of the list hasn’t changed.
-- [ ] Turn quest names and text into English on the server, and strip colour codes (`§` plus one character).
-- [ ] Listen to `QuestEvent` and send each completion. On server start, also send the full list of completed quests.
-- [ ] Build the Quests page: current tier, percent per quest line, available now, and recently finished.
-
-**Check:** finish a quest in game and see it on the site within one round. Restart the server and see that nothing is lost or counted twice.
+Skipped: we decided not to build quest tracking.
 
 ## Going live
 
 - [ ] Back up the world before adding the mod, and before every update to it.
-- [ ] Add a config switch that turns scanning off without removing the jar.
+- [x] Add a config switch that turns scanning off without removing the jar.
 - [ ] Test removing the mod: the world must still load normally.
 - [ ] Tell everyone that chests in claimed chunks are visible on the site, and that `/stock ignore` hides one.
 - [ ] Watch the scan time in `/stock status` for the first few evenings.

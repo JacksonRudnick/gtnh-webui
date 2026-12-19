@@ -117,6 +117,13 @@ public final class StockScanner {
         carried = new CarriedState();
         pendingRebase = false;
         ingestWorker = null;
+        if (!Config.scanEnabled) {
+            disabled = true;
+            disabledReason = "Scanning is disabled in config (scanEnabled=false)";
+            claimSource = null;
+            GtnhWebUiMod.LOG.info("Stock scanning disabled: scanEnabled is false");
+            return;
+        }
         if (Loader.isModLoaded("serverutilities")) {
             claimSource = new ServerUtilitiesClaimSource();
         } else {

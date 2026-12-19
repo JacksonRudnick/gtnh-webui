@@ -283,7 +283,9 @@ A shared list of what needs doing and who is on it. It is deliberately not a ful
 - Done tasks drop off the main list 7 days after `done_at` but stay searchable.
 - Keep a log of who changed what, including deletes. Recent activity is shown on `/tasks`.
 
-### Quest progress
+### Quest progress (skipped)
+
+Not doing quest tracking.
 
 Everyone shares one quest book party, so there is one set of progress for the whole team.
 
@@ -326,7 +328,7 @@ Only steps 1 and 2 are realistic before the server starts on Dec 26, 2026. Step 
 6. **ME cells.** This must ship before we move items into an ME system. Otherwise the whole move is logged as use and ruins the rates.
 7. **Players.** Linking with an in-game code, faces, online status and status lines.
 8. **Tasks.** The task list, editable only by linked players.
-9. **Quests.** Quest list, completions and the Quests page.
+9. **Quests.** Skipped.
 
 Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs one more mod to read, so it comes last.
 
