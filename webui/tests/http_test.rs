@@ -25,6 +25,7 @@ fn test_state() -> AppState {
             .build()
             .unwrap(),
         mojang_profile_base: "http://[IP_ADDRESS]:1".to_string(),
+        icons_dir: "/tmp/gtnh-webui-test-icons".to_string(),
         limits: RateLimits::new(),
     }
 }

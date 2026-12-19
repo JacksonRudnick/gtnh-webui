@@ -3,40 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="gaming">
 <meta http-equiv="refresh" content="30">
 <title>Items - GTNH Stock</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 1rem; color: #222; }
-table { border-collapse: collapse; width: 100%; max-width: 60rem; }
-th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid #ddd; }
-.banner { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; border-radius: 4px; background: #eef; }
-.banner.stale { background: #fee; border: 1px solid #c99; }
-td.num, th.num { text-align: right; }
-a { color: #0645ad; }
-</style>
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
-<nav><a href="/items">Items</a> | <a href="/storage">Storage</a> | <a href="/players">Players</a> | <a href="/tasks">Tasks</a></nav>
-<div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
-<h1>Items</h1>
-<form method="get" action="/items">
-<input type="search" name="q" value="{{ q }}" placeholder="Search items">
-<input type="hidden" name="sort" value="{{ sort }}">
-<button type="submit">Search</button>
-</form>
-<p>Sort: <a href="/items?q={{ q }}&sort=total">amount</a> | <a href="/items?q={{ q }}&sort=name">name</a></p>
-<table>
-<thead><tr><th>Item</th><th class="num">Total</th><th class="num">Stored</th><th class="num">Carried</th></tr></thead>
-<tbody>
-{% for item in items %}
-<tr>
-<td><a href="/items/{{ item.key }}">{{ item.name }}</a><br><small>{{ item.key }}</small></td>
-<td class="num">{{ item.total }}</td>
-<td class="num">{{ item.stored }}</td>
-<td class="num">{{ item.carried }}</td>
-</tr>
-{% endfor %}
-</tbody>
-</table>
+{% include "_nav.html" %}
+<main class="page">
+  <div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
+  <div class="page-head">
+    <h1>Team Storage</h1>
+    <span class="muted small">{{ items.len() }} item types tracked</span>
+  </div>
+  <form class="search-row" method="get" action="/items">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search the base...">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <button class="btn" type="submit">Search</button>
+    <a class="btn btn-wood btn-small" href="/items?q={{ q }}&sort=total">Amount</a>
+    <a class="btn btn-wood btn-small" href="/items?q={{ q }}&sort=name">Name</a>
+  </form>
+  <div class="items-grid">
+    {% for item in items %}
+    <a class="item-card" href="/items/{{ item.key }}">
+      <span class="icon-slot"><span class="face-fallback">{{ item.initial }}</span><img src="/icons/{{ item.key }}.png" alt="" onerror="this.remove()"></span>
+      <span>
+        <span class="item-name">{{ item.name }}</span><br>
+        <span class="item-key">{{ item.key }}</span>
+      </span>
+      <span class="item-count">
+        <span class="item-total">{{ item.total }}</span><br>
+        <span class="item-split">{{ item.stored }} stored<br>{{ item.carried }} carried</span>
+      </span>
+    </a>
+    {% else %}
+    <div class="panel-dark">No items tracked yet.</div>
+    {% endfor %}
+  </div>
+  <div class="footer-links"><a href="/storage">Storage &amp; unsupported blocks</a> · <a href="/players">Players</a> · <a href="/tasks">Tasks</a></div>
+</main>
 </body>
 </html>

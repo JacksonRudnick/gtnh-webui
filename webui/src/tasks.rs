@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::api::{format_time, freshness};
+use crate::api::{format_time, freshness, load_nav_faces, NavFace};
 use crate::auth::{cookie_value, same_origin, SESSION_COOKIE};
 use crate::forms::{parse_body, redirect, wants_form};
 use crate::AppState;
@@ -73,6 +73,8 @@ pub struct TasksQuery {
 #[template(path = "tasks.html")]
 struct TasksTemplate {
     tasks: Vec<TaskRow>,
+    team_faces: Vec<NavFace>,
+    online_count: usize,
     q: String,
     linked_uuid: Option<String>,
     linked_name: Option<String>,
@@ -123,9 +125,13 @@ pub async fn tasks_page(
         Ok(activity) => activity,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    let team_faces = load_nav_faces(&conn, now);
+    let online_count = team_faces.len();
     let (stale, last_round_text) = freshness(&conn);
     let template = TasksTemplate {
         tasks,
+        team_faces,
+        online_count,
         q,
         linked_uuid: actor.uuid.clone(),
         linked_name: actor.name.clone(),

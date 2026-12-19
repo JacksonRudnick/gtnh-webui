@@ -40,12 +40,14 @@ async fn main() -> ExitCode {
     };
     let mojang_profile_base = env::var("MOJANG_PROFILE_BASE")
         .unwrap_or_else(|_| "https://sessionserver.mojang.com".to_string());
+    let icons_dir = env::var("ICONS_DIR").unwrap_or_else(|_| "/data/icons".to_string());
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
         token,
         auth,
         http,
         mojang_profile_base,
+        icons_dir,
         limits: RateLimits::new(),
     };
     let ingest_addr = env::var("INGEST_ADDR").unwrap_or_else(|_| "0.0.0.0:8787".to_string());

@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::api::{format_time, freshness};
+use crate::api::{format_time, freshness, load_nav_faces, NavFace};
 use crate::forms::{parse_body, redirect, wants_form};
 use crate::auth::{
     cookie_header, cookie_value, new_session_token, same_origin, ADMIN_COOKIE, ADMIN_SESSION_SECONDS,
@@ -52,6 +52,8 @@ pub struct PlayersQuery {
 #[template(path = "players.html")]
 struct PlayersTemplate {
     players: Vec<PlayerRow>,
+    team_faces: Vec<NavFace>,
+    online_count: usize,
     linked_uuid: Option<String>,
     linked_name: Option<String>,
     my_status: String,
@@ -87,9 +89,13 @@ pub async fn players_page(
             .ok()
             .flatten()
         });
+    let team_faces = load_nav_faces(&conn, now);
+    let online_count = team_faces.len();
     let (stale, last_round_text) = freshness(&conn);
     let template = PlayersTemplate {
         players,
+        team_faces,
+        online_count,
         linked_uuid: linked.as_ref().map(|(uuid, _, _)| uuid.clone()),
         linked_name: linked.as_ref().map(|(_, name, _)| name.clone()),
         my_status: linked

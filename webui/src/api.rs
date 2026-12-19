@@ -19,6 +19,15 @@ pub struct ItemRow {
     pub total: i64,
     pub stored: i64,
     pub carried: i64,
+    #[serde(skip)]
+    pub initial: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct NavFace {
+    pub uuid: String,
+    pub name: String,
+    pub initial: String,
 }
 
 #[derive(Serialize)]
@@ -72,6 +81,8 @@ pub struct ItemDetail {
     pub carried: i64,
     pub containers: Vec<ContainerRow>,
     pub usage: Vec<UsageRow>,
+    #[serde(skip)]
+    pub initial: String,
 }
 
 #[derive(Deserialize)]
@@ -88,6 +99,8 @@ struct ItemsTemplate {
     q: String,
     sort: String,
     items: Vec<ItemRow>,
+    team_faces: Vec<NavFace>,
+    online_count: usize,
     stale: bool,
     last_round_text: String,
 }
@@ -97,6 +110,8 @@ struct ItemsTemplate {
 struct StorageTemplate {
     containers: Vec<ContainerRow>,
     unsupported: Vec<UnsupportedRow>,
+    team_faces: Vec<NavFace>,
+    online_count: usize,
     stale: bool,
     last_round_text: String,
 }
@@ -106,11 +121,14 @@ struct StorageTemplate {
 struct ItemDetailTemplate {
     key: String,
     name: String,
+    initial: String,
     total: i64,
     stored: i64,
     carried: i64,
     containers: Vec<ContainerRow>,
     usage: Vec<UsageRow>,
+    team_faces: Vec<NavFace>,
+    online_count: usize,
     stale: bool,
     last_round_text: String,
 }
@@ -141,12 +159,17 @@ pub async fn items_page(State(state): State<AppState>, Query(query): Query<Items
         Ok(items) => items,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    let now = Utc::now().timestamp();
+    let team_faces = load_nav_faces(&conn, now);
+    let online_count = team_faces.len();
     let (stale, last_round_text) = freshness(&conn);
     let sort = if query.sort == "name" { "name" } else { "total" }.to_string();
     let template = ItemsTemplate {
         q: query.q,
         sort,
         items,
+        team_faces,
+        online_count,
         stale,
         last_round_text,
     };
@@ -171,10 +194,15 @@ pub async fn storage_page(State(state): State<AppState>) -> Response {
         Ok(rows) => rows,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    let now = Utc::now().timestamp();
+    let team_faces = load_nav_faces(&conn, now);
+    let online_count = team_faces.len();
     let (stale, last_round_text) = freshness(&conn);
     render(StorageTemplate {
         containers,
         unsupported,
+        team_faces,
+        online_count,
         stale,
         last_round_text,
     })
@@ -190,15 +218,21 @@ pub async fn item_detail_page(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    let now = Utc::now().timestamp();
+    let team_faces = load_nav_faces(&conn, now);
+    let online_count = team_faces.len();
     let (stale, last_round_text) = freshness(&conn);
     let template = ItemDetailTemplate {
         key: detail.key,
         name: detail.name,
+        initial: detail.initial,
         total: detail.total,
         stored: detail.stored,
         carried: detail.carried,
         containers: detail.containers,
         usage: detail.usage,
+        team_faces,
+        online_count,
         stale,
         last_round_text,
     };
@@ -250,12 +284,18 @@ fn load_items(conn: &Connection, q: &str, sort: &str) -> rusqlite::Result<Vec<It
         }
         let s = stored.get(&key).copied().unwrap_or(0);
         let c = carried.get(&key).copied().unwrap_or(0);
+        let initial = name
+            .chars()
+            .next()
+            .map(|value| value.to_uppercase().to_string())
+            .unwrap_or_default();
         items.push(ItemRow {
             key,
             name,
             total: s + c,
             stored: s,
             carried: c,
+            initial,
         });
     }
     if sort == "name" {
@@ -327,6 +367,11 @@ fn load_detail(conn: &Connection, key: &str) -> rusqlite::Result<Option<ItemDeta
     for row in usage_rows {
         usage.push(row?);
     }
+    let initial = name
+        .chars()
+        .next()
+        .map(|value| value.to_uppercase().to_string())
+        .unwrap_or_default();
     Ok(Some(ItemDetail {
         key: key.to_string(),
         name,
@@ -335,7 +380,38 @@ fn load_detail(conn: &Connection, key: &str) -> rusqlite::Result<Option<ItemDeta
         carried,
         containers,
         usage,
+        initial,
     }))
+}
+
+pub(crate) fn load_nav_faces(conn: &Connection, now: i64) -> Vec<NavFace> {
+    let mut faces = Vec::new();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT p.uuid, p.name FROM players p \
+         JOIN browser_sessions s ON s.token = p.browser_token \
+         WHERE p.browser_token IS NOT NULL AND p.online = 1 AND s.expires_at > ?1 \
+         ORDER BY p.name COLLATE NOCASE",
+    ) else {
+        return faces;
+    };
+    let Ok(rows) = stmt.query_map(params![now], |row| {
+        let uuid: String = row.get(0)?;
+        let name: String = row.get(1)?;
+        let initial = name
+            .chars()
+            .next()
+            .map(|value| value.to_uppercase().to_string())
+            .unwrap_or_default();
+        Ok(NavFace { uuid, name, initial })
+    }) else {
+        return faces;
+    };
+    for row in rows {
+        if let Ok(face) = row {
+            faces.push(face);
+        }
+    }
+    faces
 }
 
 fn place_text(

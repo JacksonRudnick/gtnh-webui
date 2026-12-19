@@ -5,52 +5,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="30">
 <title>Storage - GTNH Stock</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 1rem; color: #222; }
-table { border-collapse: collapse; width: 100%; max-width: 60rem; }
-th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid #ddd; }
-.banner { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; border-radius: 4px; background: #eef; }
-.banner.stale { background: #fee; border: 1px solid #c99; }
-td.num, th.num { text-align: right; }
-a { color: #0645ad; }
-</style>
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
-<nav><a href="/items">Items</a> | <a href="/storage">Storage</a> | <a href="/players">Players</a> | <a href="/tasks">Tasks</a></nav>
-<div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
-<h1>Storage</h1>
-<h2>Containers</h2>
-<table>
-<thead><tr><th>Container</th><th>Type</th><th>Where</th><th class="num">Items</th><th>Last updated</th></tr></thead>
-<tbody>
-{% for c in containers %}
-<tr>
-<td>{{ c.id }}</td>
-<td>{{ c.kind }}</td>
-<td>{{ c.place }}</td>
-<td class="num">{{ c.count }}</td>
-<td>{{ c.last_seen }}</td>
-</tr>
-{% endfor %}
-</tbody>
-</table>
-<h2>Unsupported storage</h2>
-{% if unsupported.is_empty() %}
-<p>None found.</p>
-{% else %}
-<table>
-<thead><tr><th>Class</th><th>Where</th><th>Position</th><th>Last seen</th></tr></thead>
-<tbody>
-{% for u in unsupported %}
-<tr>
-<td>{{ u.class_name }}</td>
-<td>{{ u.place }}</td>
-<td>{{ u.id }}</td>
-<td>{{ u.last_seen }}</td>
-</tr>
-{% endfor %}
-</tbody>
-</table>
-{% endif %}
+{% include "_nav.html" %}
+<main class="page">
+  <div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
+  <div class="page-head"><h1>Storage</h1></div>
+  <div class="panel-dark">
+    <h2>Containers</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Container</th><th>Type</th><th>Where</th><th class="num">Items</th><th>Last updated</th></tr></thead>
+        <tbody>
+        {% for c in containers %}
+        <tr>
+          <td>{{ c.id }}</td>
+          <td>{{ c.kind }}</td>
+          <td>{{ c.place }}</td>
+          <td class="num">{{ c.count }}</td>
+          <td>{{ c.last_seen }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel-dark">
+    <h2>Unsupported storage</h2>
+    {% if unsupported.is_empty() %}
+    <p>None found.</p>
+    {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Class</th><th>Where</th><th>Position</th><th>Last seen</th></tr></thead>
+        <tbody>
+        {% for u in unsupported %}
+        <tr>
+          <td>{{ u.class_name }}</td>
+          <td>{{ u.place }}</td>
+          <td>{{ u.id }}</td>
+          <td>{{ u.last_seen }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+  <div class="footer-links"><a href="/items">Items</a> · <a href="/players">Players</a> · <a href="/tasks">Tasks</a></div>
+</main>
 </body>
 </html>

@@ -1,0 +1,19 @@
+<header class="topbar">
+  <div class="nav-inner">
+    <a class="brand" href="/items"><span class="brand-block" aria-hidden="true"></span><span class="brand-name">GTNH Stock</span></a>
+    <nav class="nav-links" aria-label="Main">
+      <a class="nav-link" href="/items">Items</a>
+      <a class="nav-link" href="/players">Players</a>
+      <a class="nav-link" href="/tasks">Tasks</a>
+    </nav>
+  </div>
+  <div class="team-strip">
+    <span class="label">ONLINE {{ online_count }}</span>
+    <div class="team-faces">
+      {% for face in team_faces %}
+      <span class="nav-face" title="{{ face.name }}"><span class="face-fallback">{{ face.initial }}</span><img src="/faces/{{ face.uuid }}.png" alt="{{ face.name }}" onerror="this.remove()"></span>
+      {% endfor %}
+    </div>
+    {% if team_faces.is_empty() %}<span>No one online right now</span>{% endif %}
+  </div>
+</header>

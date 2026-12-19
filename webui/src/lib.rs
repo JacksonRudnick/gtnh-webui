@@ -3,6 +3,7 @@ pub mod auth;
 pub mod db;
 pub mod faces;
 pub mod forms;
+pub mod icons;
 pub mod ingest;
 pub mod limits;
 pub mod players;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub auth: auth::AuthConfig,
     pub http: reqwest::Client,
     pub mojang_profile_base: String,
+    pub icons_dir: String,
     pub limits: limits::RateLimits,
 }
 
@@ -40,6 +42,8 @@ pub fn site_router(state: AppState) -> Router {
         .route("/players", axum::routing::get(players::players_page))
         .route("/tasks", axum::routing::get(tasks::tasks_page))
         .route("/faces/{file}", axum::routing::get(faces::face_png))
+        .route("/icons/{file}", axum::routing::get(icons::icon_png))
+        .route("/assets/style.css", axum::routing::get(style_css))
         .route("/api/items", axum::routing::get(api::items_json))
         .route("/api/items/{key}", axum::routing::get(api::item_json))
         .route("/api/unsupported", axum::routing::get(api::unsupported_json))
@@ -69,4 +73,12 @@ pub fn site_router(state: AppState) -> Router {
             axum::routing::post(tasks::task_people).delete(tasks::leave_task_handler),
         )
         .with_state(state)
+}
+
+
+async fn style_css() -> axum::response::Response {
+    use axum::http::header;
+    use axum::response::IntoResponse;
+    const CSS: &str = include_str!("../templates/style.css");
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], CSS).into_response()
 }
