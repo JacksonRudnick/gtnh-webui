@@ -2,8 +2,8 @@ services:
   webui:
     # Stage 4 receiver. Replace build with the real web UI image later.
     build:
-      context: .
-      dockerfile: webui/Dockerfile
+      context: ./webui
+      dockerfile: Dockerfile
     container_name: gtnh-webui
     restart: unless-stopped
     expose:

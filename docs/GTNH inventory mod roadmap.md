@@ -98,7 +98,7 @@ Totals stay right when chunks unload and when the server restarts.
 
 Each round’s changes reach another program as JSON, in the format from the spec.
 
-- [ ] Start with a throwaway receiver: `tools/receiver.py` prints each request method, URL, headers and JSON body, then answers `200`. It runs as the `webui` service from `docker-compose.example.yml` using `webui/Dockerfile` on port 8787. Don’t wait for the real web app.
+- [ ] Start with a throwaway receiver: `webui/receiver.py` prints each request method, URL, headers and JSON body, then answers `200`. It runs as the `webui` service from `docker-compose.example.yml` using `webui/Dockerfile` on port 8787. Don’t wait for the real web app.
 - [ ] When a round ends, hand a finished, read-only copy to one background thread. That thread must never touch the world.
 - [ ] Set short connect and read timeouts, such as 3 seconds.
 - [ ] Send a full round first in each session, and again whenever the receiver answers `409`.

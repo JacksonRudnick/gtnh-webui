@@ -359,7 +359,7 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | Container type | Saved with each container copy | Unloaded containers still send the right type | Agreed |
 | New items | `{key, name, ore}` for keys not in the last accepted snapshot | Names reach the site once without a second lookup | Agreed |
 | Stage 4 placeholders | `carried` empty, `rebase` false, `complete` true, `players_online` team count | Stage 5 adds carried and rebase | Agreed |
-| Throwaway receiver | `tools/receiver.py` | Prints each request and answers `200` until the web app exists | Agreed |
+| Throwaway receiver | `webui/receiver.py` | Prints each request and answers `200` until the web app exists | Agreed |
 | Empty rounds | Sent every interval with empty lists and `complete: true` | The web app needs a heartbeat to show data is current | Agreed |
 | Ingest status line | `/stock status` shows off, ok or unreachable with round number and age | Matches the spec commands table without showing the token or body | Agreed |
 | Rescan command | `/stock rescan` is op-only, marks the next round full and starts it on the next tick | Sends everything again on demand | Agreed |
