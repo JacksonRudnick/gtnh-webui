@@ -479,4 +479,33 @@ public class ScanStoreTest {
         assertEquals(0, store.containerCount());
         assertEquals(1, store.droppedUnclaimed());
     }
+
+    @Test
+    public void sharedContainerLocationMovesToRemainingChunkAfterUnclaim() {
+        ScanStore store = new ScanStore();
+        Set<String> chunks = new HashSet<String>(Arrays.asList("chunkA", "chunkB"));
+        Map<String, String> locations = new LinkedHashMap<String, String>();
+        locations.put("chunkA", "0:1:64:2");
+        locations.put("chunkB", "0:9:64:2");
+        ContainerContents barrel = new ContainerContents(
+            "enderstorage:Steve:42",
+            "ender_chest",
+            items("minecraft:iron_ingot:0", 9),
+            chunks,
+            locations,
+            false);
+        store.completeRound(fresh(barrel), chunks, chunks);
+
+        assertEquals(
+            "0:1:64:2",
+            store.container("enderstorage:Steve:42")
+                .location());
+
+        store.onChunkUnclaimed("chunkA");
+
+        assertEquals(
+            "0:9:64:2",
+            store.container("enderstorage:Steve:42")
+                .location());
+    }
 }

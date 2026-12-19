@@ -489,4 +489,47 @@ public class IngestProtocolTest {
                 .get("key")
                 .getAsString());
     }
+
+    @Test
+    public void unsupportedListIsIncludedOnEveryRound() {
+        IngestProtocol protocol = new IngestProtocol("b7c1");
+        Map<String, String> unsupported = new LinkedHashMap<String, String>();
+        unsupported.put("0:1:64:2", "example.UnsupportedBarrel");
+        IngestSnapshot snapshot = new IngestSnapshot(
+            Collections.<String, ContainerContents>emptyMap(),
+            Collections.<String, ItemMetadata>emptyMap(),
+            Collections.<String, String>emptyMap(),
+            Collections.<String, Long>emptyMap(),
+            false,
+            1,
+            Instant.parse("2026-12-27T02:14:00Z")
+                .toEpochMilli(),
+            unsupported);
+
+        IngestPost first = protocol.nextPost(snapshot);
+        protocol.onResult(first, IngestProtocol.Outcome.ACCEPTED);
+        IngestPost second = protocol.nextPost(snapshot);
+
+        JsonArray firstUnsupported = parse(first).get("unsupported")
+            .getAsJsonArray();
+        assertEquals(1, firstUnsupported.size());
+        assertEquals(
+            "0:1:64:2",
+            firstUnsupported.get(0)
+                .getAsJsonObject()
+                .get("id")
+                .getAsString());
+        assertEquals(
+            "example.UnsupportedBarrel",
+            firstUnsupported.get(0)
+                .getAsJsonObject()
+                .get("class")
+                .getAsString());
+        assertFalse(second.full);
+        assertEquals(
+            1,
+            parse(second).get("unsupported")
+                .getAsJsonArray()
+                .size());
+    }
 }

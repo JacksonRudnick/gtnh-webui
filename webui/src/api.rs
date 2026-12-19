@@ -38,6 +38,21 @@ pub struct ContainerRow {
 }
 
 #[derive(Serialize)]
+pub struct UnsupportedRow {
+    pub id: String,
+    #[serde(rename = "class")]
+    pub class_name: String,
+    pub dimension: Option<i64>,
+    pub x: Option<i64>,
+    pub y: Option<i64>,
+    pub z: Option<i64>,
+    #[serde(skip)]
+    pub place: String,
+    #[serde(skip)]
+    pub last_seen: String,
+}
+
+#[derive(Serialize)]
 pub struct UsageRow {
     pub hour: String,
     #[serde(skip)]
@@ -73,6 +88,15 @@ struct ItemsTemplate {
     q: String,
     sort: String,
     items: Vec<ItemRow>,
+    stale: bool,
+    last_round_text: String,
+}
+
+#[derive(Template)]
+#[template(path = "storage.html")]
+struct StorageTemplate {
+    containers: Vec<ContainerRow>,
+    unsupported: Vec<UnsupportedRow>,
     stale: bool,
     last_round_text: String,
 }
@@ -127,6 +151,33 @@ pub async fn items_page(State(state): State<AppState>, Query(query): Query<Items
         last_round_text,
     };
     render(template)
+}
+
+pub async fn unsupported_json(State(state): State<AppState>) -> Response {
+    let conn = state.db.lock().unwrap();
+    match load_unsupported(&conn) {
+        Ok(rows) => Json(rows).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+pub async fn storage_page(State(state): State<AppState>) -> Response {
+    let conn = state.db.lock().unwrap();
+    let containers = match load_containers(&conn) {
+        Ok(rows) => rows,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let unsupported = match load_unsupported(&conn) {
+        Ok(rows) => rows,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let (stale, last_round_text) = freshness(&conn);
+    render(StorageTemplate {
+        containers,
+        unsupported,
+        stale,
+        last_round_text,
+    })
 }
 
 pub async fn item_detail_page(
@@ -285,6 +336,76 @@ fn load_detail(conn: &Connection, key: &str) -> rusqlite::Result<Option<ItemDeta
         containers,
         usage,
     }))
+}
+
+fn place_text(
+    dimension: Option<i64>,
+    x: Option<i64>,
+    y: Option<i64>,
+    z: Option<i64>,
+) -> String {
+    match (dimension, x, y, z) {
+        (Some(d), Some(x), Some(y), Some(z)) => format!("dim {d} at {x}, {y}, {z}"),
+        _ => "-".to_string(),
+    }
+}
+
+fn load_containers(conn: &Connection) -> rusqlite::Result<Vec<ContainerRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.type, c.dimension, c.x, c.y, c.z, \
+         COALESCE((SELECT SUM(n.count) FROM contents n WHERE n.container_id = c.id), 0), \
+         c.last_seen FROM containers c ORDER BY c.last_seen DESC, c.id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let dimension: Option<i64> = row.get(2)?;
+        let x: Option<i64> = row.get(3)?;
+        let y: Option<i64> = row.get(4)?;
+        let z: Option<i64> = row.get(5)?;
+        Ok(ContainerRow {
+            id: row.get(0)?,
+            kind: row.get(1)?,
+            dimension,
+            x,
+            y,
+            z,
+            count: row.get(6)?,
+            last_seen: format_time(row.get::<_, i64>(7)?),
+            place: place_text(dimension, x, y, z),
+        })
+    })?;
+    let mut containers = Vec::new();
+    for row in rows {
+        containers.push(row?);
+    }
+    Ok(containers)
+}
+
+fn load_unsupported(conn: &Connection) -> rusqlite::Result<Vec<UnsupportedRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, class, dimension, x, y, z, last_seen FROM unsupported \
+         ORDER BY dimension, x, y, z, id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let dimension: Option<i64> = row.get(2)?;
+        let x: Option<i64> = row.get(3)?;
+        let y: Option<i64> = row.get(4)?;
+        let z: Option<i64> = row.get(5)?;
+        Ok(UnsupportedRow {
+            id: row.get(0)?,
+            class_name: row.get(1)?,
+            dimension,
+            x,
+            y,
+            z,
+            place: place_text(dimension, x, y, z),
+            last_seen: format_time(row.get::<_, i64>(6)?),
+        })
+    })?;
+    let mut rows_out = Vec::new();
+    for row in rows {
+        rows_out.push(row?);
+    }
+    Ok(rows_out)
 }
 
 fn stored_totals(conn: &Connection) -> rusqlite::Result<BTreeMap<String, i64>> {

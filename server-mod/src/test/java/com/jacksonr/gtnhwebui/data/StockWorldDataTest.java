@@ -35,6 +35,8 @@ public class StockWorldDataTest {
             items("minecraft:iron_ingot:0", 9),
             "chunkA");
         barrel.chunks.add("chunkB");
+        barrel.locations.put("chunkA", "0:1:64:2");
+        barrel.locations.put("chunkB", "0:2:64:2");
         containers.put(barrel.id, barrel);
         containers.put(
             "0:1:64:2",
@@ -62,6 +64,8 @@ public class StockWorldDataTest {
         ContainerContents loadedBarrel = loadedContainers.get("ender:global:5");
         assertEquals(Long.valueOf(9), loadedBarrel.items.get("minecraft:iron_ingot:0"));
         assertEquals(new HashSet<String>(Arrays.asList("chunkA", "chunkB")), loadedBarrel.chunks);
+        assertEquals("0:1:64:2", loadedBarrel.locationForChunk("chunkA"));
+        assertEquals("0:2:64:2", loadedBarrel.locationForChunk("chunkB"));
         assertFalse(loadedBarrel.loaded);
         assertEquals("jabba_barrel", loadedBarrel.type);
         assertEquals("vanilla_chest", loadedContainers.get("0:1:64:2").type);

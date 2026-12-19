@@ -56,11 +56,21 @@ public class StockWorldData extends WorldSavedData {
                 items.put(item.getString("key"), Long.valueOf(item.getLong("count")));
             }
             Set<String> chunks = new LinkedHashSet<String>();
+            Map<String, String> locations = new LinkedHashMap<String, String>();
             NBTTagList chunkList = entry.getTagList("chunks", Constants.NBT.TAG_STRING);
             for (int j = 0; j < chunkList.tagCount(); j++) {
                 chunks.add(chunkList.getStringTagAt(j));
             }
-            containers.put(id, new ContainerContents(id, entry.getString("type"), items, chunks, false));
+            NBTTagList locationList = entry.getTagList("locations", Constants.NBT.TAG_COMPOUND);
+            for (int j = 0; j < locationList.tagCount(); j++) {
+                NBTTagCompound location = locationList.getCompoundTagAt(j);
+                String chunk = location.getString("chunk");
+                String pos = location.getString("pos");
+                if (!chunk.isEmpty() && !pos.isEmpty()) {
+                    locations.put(chunk, pos);
+                }
+            }
+            containers.put(id, new ContainerContents(id, entry.getString("type"), items, chunks, locations, false));
         }
 
         NBTTagList carriedList = tag.getTagList("carried", Constants.NBT.TAG_COMPOUND);
@@ -104,10 +114,16 @@ public class StockWorldData extends WorldSavedData {
             entry.setString("id", record.id);
             entry.setString("type", record.type);
             NBTTagList chunkList = new NBTTagList();
+            NBTTagList locationList = new NBTTagList();
             for (String chunk : record.chunks) {
                 chunkList.appendTag(new NBTTagString(chunk));
+                NBTTagCompound location = new NBTTagCompound();
+                location.setString("chunk", chunk);
+                location.setString("pos", record.locationForChunk(chunk));
+                locationList.appendTag(location);
             }
             entry.setTag("chunks", chunkList);
+            entry.setTag("locations", locationList);
             NBTTagList itemList = new NBTTagList();
             for (Map.Entry<String, Long> item : record.items.entrySet()) {
                 NBTTagCompound itemTag = new NBTTagCompound();
@@ -169,7 +185,7 @@ public class StockWorldData extends WorldSavedData {
     public Map<String, ContainerContents> containers() {
         Map<String, ContainerContents> copy = new LinkedHashMap<String, ContainerContents>();
         for (ContainerContents record : containers.values()) {
-            copy.put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+            copy.put(record.id, record.copy(false));
         }
         return copy;
     }
@@ -221,8 +237,7 @@ public class StockWorldData extends WorldSavedData {
         }
         containers.clear();
         for (ContainerContents record : next.values()) {
-            containers
-                .put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+            containers.put(record.id, record.copy(false));
         }
         markDirty();
     }
@@ -231,10 +246,11 @@ public class StockWorldData extends WorldSavedData {
         ContainerContents existing = containers.get(record.id);
         if (existing != null && existing.type.equals(record.type)
             && existing.items.equals(record.items)
-            && existing.chunks.equals(record.chunks)) {
+            && existing.chunks.equals(record.chunks)
+            && existing.locations.equals(record.locations)) {
             return;
         }
-        containers.put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+        containers.put(record.id, record.copy(false));
         markDirty();
     }
 
@@ -274,7 +290,8 @@ public class StockWorldData extends WorldSavedData {
                 return false;
             }
             if (!record.type.equals(other.type) || !record.items.equals(other.items)
-                || !record.chunks.equals(other.chunks)) {
+                || !record.chunks.equals(other.chunks)
+                || !record.locations.equals(other.locations)) {
                 return false;
             }
         }

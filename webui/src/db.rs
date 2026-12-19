@@ -47,6 +47,17 @@ CREATE TABLE meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+"#,
+    r#"
+CREATE TABLE unsupported (
+    id TEXT PRIMARY KEY,
+    class TEXT NOT NULL,
+    dimension INTEGER,
+    x INTEGER,
+    y INTEGER,
+    z INTEGER,
+    last_seen INTEGER NOT NULL
+);
 "#];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {

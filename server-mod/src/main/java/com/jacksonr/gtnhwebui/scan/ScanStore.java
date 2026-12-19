@@ -30,7 +30,7 @@ public final class ScanStore {
             if (ignored.contains(record.id)) {
                 continue;
             }
-            indexAdd(new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+            indexAdd(record.copy(false));
         }
     }
 
@@ -67,12 +67,13 @@ public final class ScanStore {
             if (ignored.contains(record.id)) {
                 continue;
             }
-            next.put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+            next.put(record.id, record.copy(false));
         }
 
         int dropped = 0;
         for (ContainerContents old : containers.values()) {
             Set<String> retainedChunks = new LinkedHashSet<String>();
+            Map<String, String> retainedLocations = new LinkedHashMap<String, String>();
             boolean hadUnclaimed = false;
             boolean unreadable = unreadableIds.contains(old.id);
             for (String chunk : old.chunks) {
@@ -80,14 +81,19 @@ public final class ScanStore {
                     hadUnclaimed = true;
                 } else if (unreadable || !scannedLoadedChunks.contains(chunk)) {
                     retainedChunks.add(chunk);
+                    retainedLocations.put(chunk, old.locationForChunk(chunk));
                 }
             }
             if (!retainedChunks.isEmpty()) {
                 ContainerContents existing = next.get(old.id);
                 if (existing != null) {
-                    existing.chunks.addAll(retainedChunks);
+                    for (String chunk : retainedChunks) {
+                        existing.putChunk(chunk, retainedLocations.get(chunk));
+                    }
                 } else {
-                    next.put(old.id, new ContainerContents(old.id, old.type, old.items, retainedChunks, false));
+                    next.put(
+                        old.id,
+                        new ContainerContents(old.id, old.type, old.items, retainedChunks, retainedLocations, false));
                 }
             } else if (hadUnclaimed && !next.containsKey(old.id)) {
                 dropped++;
@@ -134,21 +140,28 @@ public final class ScanStore {
             }
             ContainerContents freshRecord = fresh.get(id);
             if (freshRecord != null) {
-                if (!existing.items.equals(freshRecord.items)) {
-                    indexReplace(new ContainerContents(id, existing.type, freshRecord.items, existing.chunks, false));
+                String freshLocation = freshRecord.locationForChunk(chunkKey);
+                if (!existing.items.equals(freshRecord.items) || !existing.locationForChunk(chunkKey)
+                    .equals(freshLocation)) {
+                    Map<String, String> locations = new LinkedHashMap<String, String>(existing.locations);
+                    locations.put(chunkKey, freshLocation);
+                    indexReplace(
+                        new ContainerContents(id, existing.type, freshRecord.items, existing.chunks, locations, false));
                     changed.add(id);
                 } else {
                     existing.loaded = computeLoaded(existing.chunks);
                 }
             } else {
                 Set<String> remaining = new LinkedHashSet<String>(existing.chunks);
+                Map<String, String> locations = new LinkedHashMap<String, String>(existing.locations);
                 remaining.remove(chunkKey);
+                locations.remove(chunkKey);
                 if (remaining.isEmpty()) {
                     indexRemove(id);
                     removals.put(id, "broken");
                     changed.add(id);
                 } else {
-                    indexReplace(new ContainerContents(id, existing.type, existing.items, remaining, false));
+                    indexReplace(new ContainerContents(id, existing.type, existing.items, remaining, locations, false));
                     changed.add(id);
                 }
             }
@@ -161,13 +174,17 @@ public final class ScanStore {
             ContainerContents existing = containers.get(record.id);
             if (existing == null) {
                 Set<String> chunks = new LinkedHashSet<String>();
+                Map<String, String> locations = new LinkedHashMap<String, String>();
                 chunks.add(chunkKey);
-                indexAdd(new ContainerContents(record.id, record.type, record.items, chunks, false));
+                locations.put(chunkKey, record.locationForChunk(chunkKey));
+                indexAdd(new ContainerContents(record.id, record.type, record.items, chunks, locations, false));
                 changed.add(record.id);
             } else if (!existing.chunks.contains(chunkKey)) {
                 Set<String> chunks = new LinkedHashSet<String>(existing.chunks);
+                Map<String, String> locations = new LinkedHashMap<String, String>(existing.locations);
                 chunks.add(chunkKey);
-                indexReplace(new ContainerContents(record.id, record.type, record.items, chunks, false));
+                locations.put(chunkKey, record.locationForChunk(chunkKey));
+                indexReplace(new ContainerContents(record.id, record.type, record.items, chunks, locations, false));
                 changed.add(record.id);
             }
             if (containers.containsKey(record.id)) {
@@ -191,12 +208,14 @@ public final class ScanStore {
                 continue;
             }
             Set<String> remaining = new LinkedHashSet<String>(existing.chunks);
+            Map<String, String> locations = new LinkedHashMap<String, String>(existing.locations);
             remaining.remove(chunkKey);
+            locations.remove(chunkKey);
             if (remaining.isEmpty()) {
                 indexRemove(id);
                 removals.put(id, "unclaimed");
             } else {
-                indexReplace(new ContainerContents(id, existing.type, existing.items, remaining, false));
+                indexReplace(new ContainerContents(id, existing.type, existing.items, remaining, locations, false));
             }
             changed.add(id);
         }
@@ -234,13 +253,13 @@ public final class ScanStore {
         if (record == null) {
             return null;
         }
-        return new ContainerContents(record.id, record.type, record.items, record.chunks, record.loaded);
+        return record.copy(record.loaded);
     }
 
     public Map<String, ContainerContents> snapshot() {
         Map<String, ContainerContents> copy = new LinkedHashMap<String, ContainerContents>();
         for (ContainerContents record : containers.values()) {
-            copy.put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, false));
+            copy.put(record.id, record.copy(false));
         }
         return copy;
     }

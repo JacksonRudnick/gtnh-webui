@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
@@ -52,6 +53,7 @@ public final class StockScanner {
     private final ArrayDeque<ChunkRef> queue = new ArrayDeque<ChunkRef>();
     private final Set<String> claimedChunkKeys = new HashSet<String>();
     private final RoundState roundState = new RoundState();
+    private final UnsupportedReports unsupportedReports = new UnsupportedReports();
     private final Map<String, ItemMetadata> itemMetadata = new LinkedHashMap<String, ItemMetadata>();
     private CarriedState carried = new CarriedState();
     private boolean pendingRebase;
@@ -83,6 +85,7 @@ public final class StockScanner {
         failedBlocks.clearAll();
         queue.clear();
         roundState.clear();
+        unsupportedReports.clear();
         claimedChunkKeys.clear();
         teamId = null;
         disabled = false;
@@ -266,7 +269,9 @@ public final class StockScanner {
         }
         ensureStoreLoaded();
         Set<String> unreadable = new HashSet<String>();
-        Map<String, ContainerContents> records = readChunk(event.world, chunk, chunkKey, unreadable);
+        Map<String, String> unsupported = new LinkedHashMap<String, String>();
+        Map<String, ContainerContents> records = readChunk(event.world, chunk, chunkKey, unreadable, unsupported);
+        unsupportedReports.recordChunk(chunkKey, unsupported);
         Set<String> changed = store.reconcileChunkUnload(chunkKey, records, unreadable);
         roundState.dropChunk(chunkKey, records);
         removeQueuedChunk(chunkKey);
@@ -276,7 +281,9 @@ public final class StockScanner {
     public void onChunkClaimed(int dim, int chunkX, int chunkZ) {
         ensureStoreLoaded();
         pendingRebase = true;
-        claimedChunkKeys.add(ContainerIds.chunkKey(dim, chunkX, chunkZ));
+        String chunkKey = ContainerIds.chunkKey(dim, chunkX, chunkZ);
+        claimedChunkKeys.add(chunkKey);
+        unsupportedReports.removeChunk(chunkKey);
         roundDue = true;
     }
 
@@ -285,6 +292,7 @@ public final class StockScanner {
         pendingRebase = true;
         String chunkKey = ContainerIds.chunkKey(dim, chunkX, chunkZ);
         claimedChunkKeys.remove(chunkKey);
+        unsupportedReports.removeChunk(chunkKey);
         removeQueuedChunk(chunkKey);
         roundState.dropChunk(chunkKey, Collections.<String, ContainerContents>emptyMap());
         Set<String> changed = store.onChunkUnclaimed(chunkKey);
@@ -460,7 +468,9 @@ public final class StockScanner {
             }
             Chunk chunk = world.getChunkFromChunkCoords(ref.chunkX, ref.chunkZ);
             Set<String> unreadable = new HashSet<String>();
-            Map<String, ContainerContents> records = readChunk(world, chunk, chunkKey, unreadable);
+            Map<String, String> unsupported = new LinkedHashMap<String, String>();
+            Map<String, ContainerContents> records = readChunk(world, chunk, chunkKey, unreadable, unsupported);
+            unsupportedReports.recordChunk(chunkKey, unsupported);
             roundState.addChunk(chunkKey, records, unreadable);
         } finally {
             roundWorkNanos += System.nanoTime() - chunkStart;
@@ -468,7 +478,7 @@ public final class StockScanner {
     }
 
     private Map<String, ContainerContents> readChunk(World world, Chunk chunk, String chunkKey,
-        Set<String> unreadableIds) {
+        Set<String> unreadableIds, Map<String, String> unsupported) {
         Map<String, ContainerContents> records = new LinkedHashMap<String, ContainerContents>();
         int dim = world.provider.dimensionId;
         for (Map.Entry<ChunkPosition, TileEntity> entry : chunk.chunkTileEntityMap.entrySet()) {
@@ -480,27 +490,51 @@ public final class StockScanner {
                 entry.getKey(),
                 entry.getValue(),
                 chunkKey,
-                unreadableIds);
-            if (record != null && !records.containsKey(record.id)) {
-                records.put(record.id, record);
+                unreadableIds,
+                unsupported);
+            if (record == null) {
+                continue;
             }
+            ContainerContents existing = records.get(record.id);
+            if (existing == null) {
+                records.put(record.id, record);
+            } else if (record.locationForChunk(chunkKey)
+                .compareTo(existing.locationForChunk(chunkKey)) < 0) {
+                    Map<String, String> locations = new LinkedHashMap<String, String>(existing.locations);
+                    locations.put(chunkKey, record.locationForChunk(chunkKey));
+                    records.put(
+                        record.id,
+                        new ContainerContents(
+                            existing.id,
+                            existing.type,
+                            existing.items,
+                            existing.chunks,
+                            locations,
+                            existing.loaded));
+                }
         }
         return records;
     }
 
     private ContainerContents readContainer(World world, int dim, int chunkX, int chunkZ, ChunkPosition position,
-        TileEntity te, String chunkKey, Set<String> unreadableIds) {
+        TileEntity te, String chunkKey, Set<String> unreadableIds, Map<String, String> unsupported) {
         if (te == null) {
-            return null;
-        }
-        StorageReader reader = StorageReaders.find(te);
-        if (reader == null) {
             return null;
         }
         int x = chunkX * 16 + position.chunkPosX;
         int y = position.chunkPosY;
         int z = chunkZ * 16 + position.chunkPosZ;
         String blockKey = ContainerIds.blockId(dim, x, y, z);
+        StorageReader reader = StorageReaders.find(te);
+        if (reader == null) {
+            if (UnsupportedStorage.shouldReport(te instanceof IInventory, false)) {
+                unsupported.put(
+                    blockKey,
+                    te.getClass()
+                        .getName());
+            }
+            return null;
+        }
         String signature = te.getClass()
             .getName() + "|"
             + world.getBlock(x, y, z)
@@ -531,7 +565,9 @@ public final class StockScanner {
                 e);
             return null;
         }
-        return new ContainerContents(id, reader.type(te), counts.counts(), chunkKey);
+        Map<String, String> locations = new LinkedHashMap<String, String>();
+        locations.put(chunkKey, blockKey);
+        return new ContainerContents(id, reader.type(te), counts.counts(), locations, true);
     }
 
     public void requestFullRescan() {
@@ -546,6 +582,7 @@ public final class StockScanner {
         lastRoundDurationMs = (now - roundStartNanos) / 1_000_000.0D;
         lastScanWorkMs = roundWorkNanos / 1_000_000.0D;
         roundState.finishInto(store, claimedChunkKeys);
+        Map<String, String> unsupported = unsupportedReports.snapshot(claimedChunkKeys);
         long nowMillis = System.currentTimeMillis();
         lastRoundEpochMillis = Long.valueOf(nowMillis);
         updateCarried();
@@ -560,7 +597,8 @@ public final class StockScanner {
                 carried.totals(),
                 rebase,
                 claimSource != null ? claimSource.onlineMembers(teamId) : 0,
-                nowMillis);
+                nowMillis,
+                unsupported);
             ingestWorker.submit(snapshot);
         }
         scanning = false;

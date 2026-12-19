@@ -39,12 +39,17 @@ dependencies {
         "StorageDrawers:2.2.31-GTNH",
         "Jabba:1.5.25",
         "ironchest:6.1.13",
+        "GT5-Unofficial:5.09.54.279",
+        "EnderStorage:1.8.9",
+        "Applied-Energistics-2-Unofficial:rv3-beta-1104-GTNH",
     ]
     v.each {
         compileOnly("com.github.GTNewHorizons:${it}:dev") { transitive = false }
     }
     // Required to compile against StorageDrawers' tile entity classes with transitive = false.
     compileOnly("com.github.GTNewHorizons:GTNHLib:0.11.60:dev") { transitive = false }
+    // Required to compile against GregTech's meta tile entity classes with transitive = false.
+    compileOnly("com.github.GTNewHorizons:ModularUI2:2.3.99-1.7.10:dev") { transitive = false }
 
     testImplementation("junit:junit:4.13.2")
 }

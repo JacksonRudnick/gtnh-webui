@@ -18,9 +18,12 @@ final class RoundState {
         for (ContainerContents record : records.values()) {
             ContainerContents existing = fresh.get(record.id);
             if (existing == null) {
-                fresh.put(record.id, new ContainerContents(record.id, record.type, record.items, record.chunks, true));
+                fresh.put(record.id, record.copy(true));
             } else {
-                existing.chunks.add(chunkKey);
+                for (String chunk : record.chunks) {
+                    existing.chunks.add(chunk);
+                    existing.locations.put(chunk, record.locationForChunk(chunk));
+                }
             }
         }
     }
@@ -35,12 +38,13 @@ final class RoundState {
             if (!record.chunks.contains(chunkKey)) {
                 continue;
             }
-            record.chunks.remove(chunkKey);
+            record.removeChunk(chunkKey);
             ContainerContents latest = finalRecords.get(record.id);
             if (record.chunks.isEmpty()) {
                 iterator.remove();
             } else if (latest != null) {
-                entry.setValue(new ContainerContents(record.id, record.type, latest.items, record.chunks, true));
+                entry.setValue(
+                    new ContainerContents(record.id, record.type, latest.items, record.chunks, record.locations, true));
             }
         }
     }

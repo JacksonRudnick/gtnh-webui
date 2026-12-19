@@ -485,3 +485,94 @@ async fn confirmed_use_across_hour_boundary_is_recorded_with_nobody_online() {
     assert_eq!(row["used"], 64);
     assert_eq!(row["was_in_stock"], false);
 }
+
+#[tokio::test]
+async fn unsupported_report_is_saved_listed_and_replaced() {
+    let state = test_state();
+    let mut first: serde_json::Value = serde_json::from_str(&full_round()).unwrap();
+    first["unsupported"] = serde_json::json!([
+        { "id": "0:10:64:-20", "class": "example.UnsupportedBarrel" }
+    ]);
+    let (status, _) = post_round(&state, Some(TOKEN), &first.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = get(&state, "/api/unsupported").await;
+    assert_eq!(status, StatusCode::OK);
+    let rows: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let list = rows.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], "0:10:64:-20");
+    assert_eq!(list[0]["class"], "example.UnsupportedBarrel");
+    assert_eq!(list[0]["dimension"], 0);
+    assert_eq!(list[0]["x"], 10);
+    assert_eq!(list[0]["y"], 64);
+    assert_eq!(list[0]["z"], -20);
+
+    let (status, page) = get(&state, "/storage").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("example.UnsupportedBarrel"));
+    assert!(page.contains("dim 0 at 10, 64, -20"));
+    assert!(page.contains("jabba_barrel"));
+
+    let mut second: serde_json::Value = serde_json::from_str(&round_at(
+        "b7c1",
+        2,
+        "2026-12-27T02:15:00Z",
+        false,
+        false,
+        1,
+        1472,
+        0,
+    ))
+    .unwrap();
+    second["unsupported"] = serde_json::json!([]);
+    let (status, _) = post_round(&state, Some(TOKEN), &second.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/unsupported").await;
+    let rows: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(rows.as_array().unwrap().is_empty());
+    let (_, page) = get(&state, "/storage").await;
+    assert!(page.contains("None found."));
+    assert!(page.contains("http-equiv=\"refresh\" content=\"30\""));
+}
+
+#[tokio::test]
+async fn shared_container_uses_separate_location() {
+    let state = test_state();
+    let mut body: serde_json::Value = serde_json::from_str(&full_round()).unwrap();
+    body["containers"][0]["id"] = serde_json::json!("enderstorage:Steve:42");
+    body["containers"][0]["type"] = serde_json::json!("ender_chest");
+    body["containers"][0]["location"] = serde_json::json!("0:10:64:-20");
+    let (status, _) = post_round(&state, Some(TOKEN), &body.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let detail = detail(&state).await;
+    let containers = detail["containers"].as_array().unwrap();
+    assert_eq!(containers[0]["id"], "enderstorage:Steve:42");
+    assert_eq!(containers[0]["dimension"], 0);
+    assert_eq!(containers[0]["x"], 10);
+    assert_eq!(containers[0]["y"], 64);
+    assert_eq!(containers[0]["z"], -20);
+    let (_, page) = get(&state, "/items/minecraft%3Airon_ingot%3A0").await;
+    assert!(page.contains("dim 0 at 10, 64, -20"));
+}
+
+#[tokio::test]
+async fn ingest_accepts_unsupported_report_over_default_two_megabyte_limit() {
+    let state = test_state();
+    let mut body: serde_json::Value = serde_json::from_str(&full_round()).unwrap();
+    let long_class = "example.UnsupportedStorageClassNameThatIsLongEnoughForTheBodyLimitTest";
+    let unsupported: Vec<serde_json::Value> = (0..25_000)
+        .map(|i| {
+            serde_json::json!({
+                "id": format!("0:{i}:64:-1"),
+                "class": long_class
+            })
+        })
+        .collect();
+    body["unsupported"] = serde_json::json!(unsupported);
+    let json = body.to_string();
+    assert!(json.len() > 2 * 1024 * 1024);
+    let (status, _) = post_round(&state, Some(TOKEN), &json).await;
+    assert_eq!(status, StatusCode::OK);
+}

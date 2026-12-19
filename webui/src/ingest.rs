@@ -28,6 +28,8 @@ pub struct Round {
     #[serde(default)]
     pub new_items: Vec<NewItem>,
     #[serde(default)]
+    pub unsupported: Vec<UnsupportedIn>,
+    #[serde(default)]
     pub complete: bool,
 }
 
@@ -36,6 +38,8 @@ pub struct ContainerIn {
     pub id: String,
     #[serde(rename = "type")]
     pub kind: String,
+    #[serde(default)]
+    pub location: Option<String>,
     #[serde(default)]
     pub items: Vec<ItemCount>,
 }
@@ -57,6 +61,13 @@ pub struct NewItem {
     pub name: String,
     #[serde(default)]
     pub ore: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UnsupportedIn {
+    pub id: String,
+    #[serde(rename = "class")]
+    pub class_name: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -171,7 +182,8 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
         tx.execute("DELETE FROM carried", [])?;
     }
     for container in &round.containers {
-        let (dim, x, y, z) = parse_position(&container.id);
+        let location_id = container.location.as_deref().unwrap_or(container.id.as_str());
+        let (dim, x, y, z) = parse_position(location_id);
         tx.execute(
             "INSERT INTO containers (id, type, dimension, x, y, z, last_seen) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
@@ -201,6 +213,17 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
             "INSERT INTO carried (item_key, count) VALUES (?1, ?2) \
              ON CONFLICT(item_key) DO UPDATE SET count = excluded.count",
             params![item.key, item.count],
+        )?;
+    }
+    tx.execute("DELETE FROM unsupported", [])?;
+    for entry in &round.unsupported {
+        let (dim, x, y, z) = parse_position(&entry.id);
+        tx.execute(
+            "INSERT INTO unsupported (id, class, dimension, x, y, z, last_seen) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT(id) DO UPDATE SET class = excluded.class, dimension = excluded.dimension, \
+             x = excluded.x, y = excluded.y, z = excluded.z, last_seen = excluded.last_seen",
+            params![entry.id, entry.class_name, dim, x, y, z, time_secs],
         )?;
     }
     apply_usage(&tx, round, time_secs)?;

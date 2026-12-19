@@ -25,6 +25,15 @@ public final class StorageReaders {
         if (Loader.isModLoaded("StorageDrawers")) {
             READERS.add(new DrawerReader());
         }
+        if (Loader.isModLoaded("gregtech")) {
+            READERS.add(new GregTechChestReader());
+        }
+        if (Loader.isModLoaded("EnderStorage")) {
+            READERS.add(new EnderStorageReader());
+        }
+        if (Loader.isModLoaded("appliedenergistics2")) {
+            READERS.add(new Ae2StorageReader());
+        }
     }
 
     public static StorageReader find(TileEntity te) {

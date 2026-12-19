@@ -64,6 +64,7 @@ public final class IngestProtocol {
         root.add("carried", carriedJson(snapshot));
         root.addProperty("rebase", snapshot.rebase);
         root.add("new_items", newItemsJson(snapshot, newItemKeys(snapshot, full)));
+        root.add("unsupported", unsupportedJson(snapshot));
         root.addProperty("complete", true);
         String json = new Gson().toJson(root);
         return new IngestPost(round, full, json, snapshot);
@@ -75,6 +76,7 @@ public final class IngestProtocol {
             JsonObject container = new JsonObject();
             container.addProperty("id", record.id);
             container.addProperty("type", record.type);
+            container.addProperty("location", record.location());
             JsonArray items = new JsonArray();
             for (Map.Entry<String, Long> entry : record.items.entrySet()) {
                 JsonObject item = new JsonObject();
@@ -96,11 +98,25 @@ public final class IngestProtocol {
         Map<String, ContainerContents> changed = new LinkedHashMap<String, ContainerContents>();
         for (ContainerContents record : snapshot.containers.values()) {
             ContainerContents previous = lastAccepted.containers.get(record.id);
-            if (previous == null || !previous.type.equals(record.type) || !previous.items.equals(record.items)) {
+            if (previous == null || !previous.type.equals(record.type)
+                || !previous.items.equals(record.items)
+                || !previous.location()
+                    .equals(record.location())) {
                 changed.put(record.id, record);
             }
         }
         return changed;
+    }
+
+    private static JsonArray unsupportedJson(IngestSnapshot snapshot) {
+        JsonArray array = new JsonArray();
+        for (Map.Entry<String, String> entry : snapshot.unsupported.entrySet()) {
+            JsonObject unsupported = new JsonObject();
+            unsupported.addProperty("id", entry.getKey());
+            unsupported.addProperty("class", entry.getValue());
+            array.add(unsupported);
+        }
+        return array;
     }
 
     private static JsonArray carriedJson(IngestSnapshot snapshot) {
