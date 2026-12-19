@@ -178,7 +178,7 @@ One `POST /ingest/round` per round, with a secret token in the header:
 - `new_items` carries `{"key": "...", "name": "...", "ore": [...]}` for keys the last accepted snapshot did not have. The display name falls back to the key when blank. Item metadata is saved in world data.
 - `reason` is `broken`, `unclaimed` or `ignored`. Only `broken` can lead to logged use. The mod keeps removals in memory until the next send. A server restart starts a full round, so removals do not need to be saved.
 - `rebase` is true when one of the no-log events from the last section happened since the previous accepted round. It rides on the next round; a full round also resets baselines.
-- `carried` is `[]` until Stage 5. `players_online` counts online members of the configured team. `complete` is always `true`.
+- `carried` is the team’s combined carried totals each round. `players_online` counts online members of the configured team. `complete` is always `true`.
 - The server thread hands a read-only snapshot of the whole store to one worker thread at round end. The worker owns the last accepted snapshot and the protocol state. A round that finishes during a send replaces the single pending snapshot, so no queue builds.
 - If round numbers skip, the web app answers `409` and the mod sends a full round next.
 - When the web app is down, the mod drops the failed send, keeps the last accepted snapshot, and sends a full round next. It never builds up a queue.
@@ -251,7 +251,7 @@ A site login is tied to a Minecraft account by typing a code in game. Only linke
 3. The mod sends the code with that player’s UUID and name.
 4. The web app ties the code’s email to that UUID if the player is in the configured team.
 
-- The email comes from Cloudflare Access. Check the signed `Cf-Access-Jwt-Assertion` token, not just the plain email header.
+- The email comes from Cloudflare Access. Check the signed `Cf-Access-Jwt-Assertion` token, not the plain email header.
 - One email links to one player. Linking again replaces the old link.
 - An admin, set by email in config, can remove links and edit any task.
 - Visitors who aren’t linked can read everything but change nothing.

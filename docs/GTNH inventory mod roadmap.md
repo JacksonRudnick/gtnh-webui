@@ -107,7 +107,7 @@ Each round’s changes reach another program as JSON, in the format from the spe
 - [x] Send a round every interval even when nothing changed, so the web app sees a heartbeat.
 - [x] Show the ingest result in `/stock status` and add `/stock rescan` for operators.
 - [x] Stop the thread in `FMLServerStoppingEvent`, or the server may hang on shutdown. Drop the pending snapshot and join for up to 1 second.
-- [ ] Swap the throwaway receiver for the real web app container: keep the `gtnh-webui` service name and port 8787, save the round, then list and search items.
+- [x] Swap the throwaway receiver for the real web app container: keep the `gtnh-webui` service name and port 8787, save the round, then list and search items.
 
 **Check:** stop the receiver for 10 minutes while playing. The game must not stutter, and the totals must be right again within one round of it coming back.
 
@@ -115,11 +115,11 @@ Each round’s changes reach another program as JSON, in the format from the spe
 
 The mod sends what the team is carrying, so the web app can tell moving from using. Do this soon after launch, since usage you didn’t record is gone for good.
 
-- [ ] At the end of each round, add up the main inventory and armor of online team members.
-- [ ] Include the item held on the cursor (`inventory.getItemStack()`), or it vanishes while someone is sorting a chest.
-- [ ] Keep each player’s last copy when they log off, and save it with the world.
-- [ ] Set `rebase` to true when a chunk is claimed or unclaimed, a container is ignored, or a player joins or leaves the team.
-- [ ] In the web app, add the two-round check and the hourly usage table.
+- [x] At the end of each round, add up the main inventory and armor of online team members.
+- [x] Include the item held on the cursor (`inventory.getItemStack()`), or it vanishes while someone is sorting a chest.
+- [x] Keep each player’s last copy when they log off, and save it with the world.
+- [x] Set `rebase` to true when a chunk is claimed or unclaimed, a container is ignored, or a player joins or leaves the team.
+- [x] In the web app, add the two-round check and the hourly usage table.
 
 **Check:** take 64 iron from a chest, wait 10 minutes, log off, restart the server, log in and put it back. No use is logged. Then craft with 64 iron and see 64 used.
 
@@ -153,7 +153,7 @@ A linked player’s face, online status and status line show on the site. Stages
 Linked players can add, take and finish tasks. Everyone else can only read them.
 
 - [ ] Add the task list page: title, note, state, and the faces of who is working on it.
-- [ ] Make every change check that the person is linked, or is the admin. Check on the server, not just by hiding buttons.
+- [ ] Make every change check that the person is linked, or is the admin. Check on the server, not by hiding buttons.
 - [ ] Write every change to the task log: who, what, when.
 - [ ] Hide Done tasks older than 7 days from the main list, but keep them searchable.
 
