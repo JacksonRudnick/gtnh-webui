@@ -371,7 +371,7 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | Rescan command | `/stock rescan` is op-only, marks the next round full and starts it on the next tick | Sends everything again on demand | Agreed |
 | Blank token | Turning sending off with an error log when a URL is set without a token | Prevents silent unauthenticated sends | Agreed |
 | Stop behaviour | Drop pending snapshot and join the daemon worker for up to 1 second | Next session sends a full round, so no final send is needed | Agreed |
-| Who can edit tasks | Any linked team member, plus an admin who can edit everything | Everyone can help, and someone can clean up mistakes | Open |
+| Who can edit tasks | Any linked team member, plus an admin who can edit everything | Everyone can help, and someone can clean up mistakes | Agreed |
 
 ## Sources
 

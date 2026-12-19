@@ -152,10 +152,10 @@ A linked player’s face, online status and status line show on the site. Stages
 
 Linked players can add, take and finish tasks. Everyone else can only read them.
 
-- [ ] Add the task list page: title, note, state, and the faces of who is working on it.
-- [ ] Make every change check that the person is linked, or is the admin. Check on the server, not by hiding buttons.
-- [ ] Write every change to the task log: who, what, when.
-- [ ] Hide Done tasks older than 7 days from the main list, but keep them searchable.
+- [x] Add the task list page: title, note, state, and the faces of who is working on it.
+- [x] Make every change check that the person is linked, or is the admin. Check on the server, not by hiding buttons.
+- [x] Write every change to the task log: who, what, when.
+- [x] Hide Done tasks older than 7 days from the main list, but keep them searchable.
 
 **Check:** from a browser that isn’t linked, send a change straight to the API. It must be refused.
 
