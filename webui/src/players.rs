@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use askama::Template;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -13,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::{format_time, freshness};
+use crate::forms::{parse_body, redirect, wants_form};
 use crate::auth::{
     cookie_header, cookie_value, new_session_token, same_origin, ADMIN_COOKIE, ADMIN_SESSION_SECONDS,
     SESSION_COOKIE, SESSION_COOKIE_SECONDS,
@@ -293,7 +292,7 @@ pub async fn admin_unlock(
     if !state.auth.password_matches(password) {
         state.limits.record_admin_failure();
         return if wants_form(&headers) {
-            redirect("/players?error=wrong_password")
+            redirect(&format!("{}?error=wrong_password", next_page(&fields)))
         } else {
             (
                 StatusCode::UNAUTHORIZED,
@@ -305,7 +304,7 @@ pub async fn admin_unlock(
     state.limits.clear_admin_failures();
     let token = state.auth.create_admin_session();
     let response = if wants_form(&headers) {
-        redirect("/players?message=admin_unlocked")
+        redirect(&format!("{}?message=admin_unlocked", next_page(&fields)))
     } else {
         Json(json!({ "ok": true })).into_response()
     };
@@ -395,34 +394,6 @@ fn valid_session_token(token: &str) -> bool {
     token.len() == 32 && token.chars().all(|value| value.is_ascii_alphanumeric())
 }
 
-fn parse_body(headers: &HeaderMap, body: &Bytes) -> Result<HashMap<String, String>, ()> {
-    if wants_form(headers) {
-        return serde_urlencoded::from_bytes(body).map_err(|_| ());
-    }
-    if body.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let map: HashMap<String, serde_json::Value> = serde_json::from_slice(body).map_err(|_| ())?;
-    Ok(map
-        .into_iter()
-        .filter_map(|(key, value)| value.as_str().map(|text| (key, text.to_string())))
-        .collect())
-}
-
-fn wants_form(headers: &HeaderMap) -> bool {
-    let form_content = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.starts_with("application/x-www-form-urlencoded"))
-        .unwrap_or(false);
-    let accepts_html = headers
-        .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.contains("text/html"))
-        .unwrap_or(false);
-    form_content || accepts_html
-}
-
 fn status_error(headers: &HeaderMap, code: &str, reason: &str) -> Response {
     if wants_form(headers) {
         redirect(&format!("/players?error={code}"))
@@ -467,13 +438,6 @@ fn cross_origin() -> Response {
         .into_response()
 }
 
-fn redirect(location: &str) -> Response {
-    match HeaderValue::from_str(location) {
-        Ok(value) => (StatusCode::SEE_OTHER, [(header::LOCATION, value)]).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
 fn with_cookie(mut response: Response, name: &str, token: &str, max_age_seconds: u64) -> Response {
     if let Ok(value) = HeaderValue::from_str(&cookie_header(name, token, max_age_seconds)) {
         response.headers_mut().insert(header::SET_COOKIE, value);
@@ -485,6 +449,13 @@ fn render<T: Template>(template: T) -> Response {
     match template.render() {
         Ok(html) => Html(html).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+fn next_page(fields: &std::collections::HashMap<String, String>) -> &'static str {
+    match fields.get("next").map(String::as_str) {
+        Some("/tasks") => "/tasks",
+        _ => "/players",
     }
 }
 

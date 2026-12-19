@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks - GTNH Stock</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 1rem; color: #222; }
+table { border-collapse: collapse; width: 100%; max-width: 60rem; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid #ddd; }
+.banner { padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; border-radius: 4px; background: #eef; }
+.banner.stale { background: #fee; border: 1px solid #c99; }
+a { color: #0645ad; }
+.error { color: #a00; }
+.notice { color: #176b2c; }
+.cards { display: flex; flex-direction: column; gap: 0.75rem; max-width: 60rem; }
+.card { padding: 0.7rem; border: 1px solid #ddd; border-radius: 6px; }
+.card h2 { margin: 0 0 0.35rem; font-size: 1.1rem; }
+.state { font-size: 0.8rem; padding: 0.1rem 0.4rem; border-radius: 4px; background: #eef; font-weight: normal; }
+.note { white-space: pre-wrap; margin: 0.35rem 0; }
+.people { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.35rem 0; }
+.person { display: inline-flex; align-items: center; gap: 0.25rem; border: 1px solid #ddd; border-radius: 4px; padding: 0.1rem 0.35rem; }
+.face { position: relative; width: 24px; height: 24px; flex: none; background: #446; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold; }
+.face img { position: absolute; inset: 0; width: 24px; height: 24px; image-rendering: pixelated; }
+form { margin: 0.35rem 0; }
+.inline { display: inline; }
+textarea { display: block; width: 30rem; max-width: 100%; min-height: 4rem; }
+</style>
+</head>
+<body>
+<nav><a href="/items">Items</a> | <a href="/storage">Storage</a> | <a href="/players">Players</a> | <a href="/tasks">Tasks</a></nav>
+<div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
+<h1>Tasks</h1>
+{% if linked_name.is_some() %}<p>Linked as <strong>{{ linked_name.as_deref().unwrap_or("") }}</strong></p>{% endif %}
+<form method="get" action="/tasks">
+<input type="search" name="q" value="{{ q }}" placeholder="Search tasks">
+<button type="submit">Search</button>
+</form>
+{% if error_text.is_some() %}<p class="error">{{ error_text.as_deref().unwrap_or("") }}</p>{% endif %}
+{% if message_text.is_some() %}<p class="notice">{{ message_text.as_deref().unwrap_or("") }}</p>{% endif %}
+{% if can_edit %}
+<details open>
+<summary>New task</summary>
+<form method="post" action="/api/tasks">
+<input type="text" name="title" required placeholder="Title">
+<textarea name="note" placeholder="Note"></textarea>
+<button type="submit">Create task</button>
+</form>
+</details>
+{% else %}
+<p>Link your account on <a href="/players">Players</a> or unlock admin to create or edit tasks.</p>
+{% endif %}
+{% if admin_unlocked %}
+<p class="notice">Admin actions unlocked.</p>
+{% else %}
+<details>
+<summary>Admin</summary>
+<form method="post" action="/api/admin/unlock">
+<input type="hidden" name="next" value="/tasks">
+<input type="password" name="password" placeholder="Admin password">
+<button type="submit">Unlock admin</button>
+</form>
+</details>
+{% endif %}
+<h2>Task list</h2>
+<div class="cards">
+{% for t in tasks %}
+<div class="card">
+<h2>{{ t.title }} <span class="state">{{ t.state }}</span></h2>
+{% if !t.note.is_empty() %}<p class="note">{{ t.note }}</p>{% endif %}
+<div class="people">
+{% for p in t.people %}
+<span class="person">
+<span class="face"><span>{{ p.initial }}</span><img src="/faces/{{ p.uuid }}.png" alt="" onerror="this.remove()"></span>
+{{ p.name }}
+{% if admin_unlocked %}
+<form class="inline" method="post" action="/api/tasks/{{ t.id }}/people">
+<input type="hidden" name="action" value="leave">
+<input type="hidden" name="uuid" value="{{ p.uuid }}">
+<button type="submit" title="Remove from task">&times;</button>
+</form>
+{% endif %}
+</span>
+{% endfor %}
+</div>
+<p><small>Created by {{ t.created_by_name }} &middot; Updated {{ t.updated }}{% if t.done_at.is_some() %} &middot; Done {{ t.done_at.as_deref().unwrap_or("") }}{% endif %}</small></p>
+{% if linked_uuid.is_some() %}
+{% if t.joined %}
+<form class="inline" method="post" action="/api/tasks/{{ t.id }}/people">
+<input type="hidden" name="action" value="leave">
+<button type="submit">Leave</button>
+</form>
+{% else %}
+<form class="inline" method="post" action="/api/tasks/{{ t.id }}/people">
+<button type="submit">Join</button>
+</form>
+{% endif %}
+{% endif %}
+{% if t.can_edit %}
+<details>
+<summary>Edit</summary>
+<form method="post" action="/api/tasks/{{ t.id }}">
+<input type="hidden" name="revision" value="{{ t.revision }}">
+<input type="text" name="title" required value="{{ t.title }}">
+<textarea name="note">{{ t.note }}</textarea>
+<select name="state">
+<option value="Open"{% if t.state == "Open" %} selected{% endif %}>Open</option>
+<option value="Working"{% if t.state == "Working" %} selected{% endif %}>Working</option>
+<option value="Done"{% if t.state == "Done" %} selected{% endif %}>Done</option>
+</select>
+<button type="submit">Save</button>
+</form>
+<form method="post" action="/api/tasks/{{ t.id }}">
+<input type="hidden" name="action" value="delete">
+<button type="submit">Delete</button>
+</form>
+</details>
+{% endif %}
+</div>
+{% else %}
+<p>No tasks found.</p>
+{% endfor %}
+</div>
+<h2>Recent activity</h2>
+<table>
+<thead><tr><th>Time</th><th>Task</th><th>Who</th><th>Change</th></tr></thead>
+<tbody>
+{% for a in activity %}
+<tr>
+<td>{{ a.created_at }}</td>
+<td>{{ a.task_title }}</td>
+<td>{{ a.actor_name }}</td>
+<td>{{ a.action }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<script>
+let dirty = false;
+document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("input", function () { dirty = true; });
+    form.addEventListener("change", function () { dirty = true; });
+});
+document.addEventListener("submit", function () { dirty = false; });
+setInterval(function () { if (!dirty) location.reload(); }, 30000);
+</script>
+</body>
+</html>

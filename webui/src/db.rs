@@ -92,6 +92,33 @@ CREATE TABLE browser_sessions (
 CREATE INDEX link_codes_expires_at ON link_codes(expires_at);
 CREATE INDEX link_codes_browser_token ON link_codes(browser_token);
 CREATE INDEX browser_sessions_expires_at ON browser_sessions(expires_at);
+"#,
+    r#"
+CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'Open',
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    done_at INTEGER,
+    revision INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE task_people (
+    task_id INTEGER NOT NULL,
+    player_uuid TEXT NOT NULL,
+    PRIMARY KEY (task_id, player_uuid)
+);
+CREATE TABLE task_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    task_title TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX task_log_task_id ON task_log(task_id);
 "#];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -175,7 +202,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let (name, token, status): (String, Option<String>, String) = conn
             .query_row(
                 "SELECT name, browser_token, status FROM players WHERE uuid = 'u1'",

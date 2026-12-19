@@ -1212,3 +1212,398 @@ async fn link_start_caps_outstanding_codes() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert!(headers.get("set-cookie").is_none());
 }
+
+async fn unlock_admin(state: &AppState) -> String {
+    let (status, headers, _) = site_request(
+        state,
+        Method::POST,
+        "/api/admin/unlock",
+        Some("application/json"),
+        &serde_json::json!({ "password": ADMIN_PASSWORD }).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+async fn create_task_id(state: &AppState, cookie: &str, title: &str) -> i64 {
+    let (status, _, body) = site_request_extra(
+        state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/json"),
+        &serde_json::json!({ "title": title, "note": "note" }).to_string(),
+        &[("cookie", cookie)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+    value["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn unlinked_browser_cannot_change_tasks() {
+    let state = test_state();
+    let session = seed_alice(&state).await;
+    let id = create_task_id(&state, &session, "Protected task").await;
+
+    let (status, _, _) = site_request(
+        &state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/json"),
+        r#"{"title":"Nope"}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _, _) = site_request(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{id}"),
+        Some("application/json"),
+        r#"{"title":"Changed"}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _, _) = site_request(
+        &state,
+        Method::DELETE,
+        &format!("/api/tasks/{id}"),
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _, _) = site_request(
+        &state,
+        Method::POST,
+        &format!("/api/tasks/{id}/people"),
+        Some("application/json"),
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn linked_player_task_lifecycle_logs_validation_and_search() {
+    let state = test_state();
+    let session = seed_alice(&state).await;
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/json"),
+        r#"{"title":"","note":""}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/json"),
+        &serde_json::json!({ "title": "x".repeat(101) }).to_string(),
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/json"),
+        &serde_json::json!({ "title": "Build base", "note": "y".repeat(2001) }).to_string(),
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let id = create_task_id(&state, &session, "Build base").await;
+    let (status, body) = get(&state, "/api/tasks").await;
+    assert_eq!(status, StatusCode::OK);
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks.as_array().unwrap().len(), 1);
+    assert_eq!(tasks[0]["id"], id);
+    assert_eq!(tasks[0]["state"], "Open");
+    assert_eq!(tasks[0]["created_by_name"], "Alice");
+    assert_eq!(tasks[0]["people"].as_array().unwrap().len(), 0);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        &format!("/api/tasks/{id}/people"),
+        Some("application/json"),
+        "{}",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["state"], "Working");
+    assert_eq!(tasks[0]["people"][0]["uuid"], "u1");
+    assert_eq!(tasks[0]["people"][0]["name"], "Alice");
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::DELETE,
+        &format!("/api/tasks/{id}/people"),
+        None,
+        "",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["state"], "Working");
+    assert_eq!(tasks[0]["people"].as_array().unwrap().len(), 0);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{id}"),
+        Some("application/json"),
+        r#"{"title":"Build base","note":"updated","state":"Done"}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["state"], "Done");
+    assert!(tasks[0]["done_at"].is_string());
+
+    let (_, page) = get(&state, "/tasks").await;
+    assert!(page.contains("Build base"));
+    assert!(page.contains("joined task (Open -&#62; Working)"));
+    assert!(page.contains("left task"));
+    assert!(page.contains("state Working -&#62; Done"));
+
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute(
+            "UPDATE tasks SET done_at = ?1 WHERE id = ?2",
+            rusqlite::params![chrono::Utc::now().timestamp() - 8 * 24 * 3600, id],
+        )
+        .unwrap();
+    }
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(tasks.as_array().unwrap().is_empty());
+    let (_, body) = get(&state, "/api/tasks?q=build").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks.as_array().unwrap().len(), 1);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::DELETE,
+        &format!("/api/tasks/{id}"),
+        None,
+        "",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks?q=build").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(tasks.as_array().unwrap().is_empty());
+    let (_, page) = get(&state, "/tasks").await;
+    assert!(page.contains("deleted task"));
+}
+
+#[tokio::test]
+async fn admin_can_manage_tasks_without_linking_but_cannot_join() {
+    let state = test_state();
+    let admin = unlock_admin(&state).await;
+    let id = create_task_id(&state, &admin, "Admin task").await;
+
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["created_by_name"], "admin");
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        &format!("/api/tasks/{id}/people"),
+        Some("application/json"),
+        "{}",
+        &[("cookie", admin.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{id}"),
+        Some("application/json"),
+        r#"{"state":"Working"}"#,
+        &[("cookie", admin.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["state"], "Working");
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::DELETE,
+        &format!("/api/tasks/{id}"),
+        None,
+        "",
+        &[("cookie", admin.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn task_forms_redirect_and_admin_unlock_returns_to_tasks() {
+    let state = test_state();
+    let session = seed_alice(&state).await;
+    let (status, headers, _) = site_request_extra(
+        &state,
+        Method::POST,
+        "/api/tasks",
+        Some("application/x-www-form-urlencoded"),
+        "title=Form+task&note=",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers.get("location").unwrap().to_str().unwrap(),
+        "/tasks?message=created"
+    );
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["title"], "Form task");
+
+    let (status, headers, _) = site_request(
+        &state,
+        Method::POST,
+        "/api/admin/unlock",
+        Some("application/x-www-form-urlencoded"),
+        &format!("password={ADMIN_PASSWORD}&next=%2Ftasks"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers.get("location").unwrap().to_str().unwrap(),
+        "/tasks?message=admin_unlocked"
+    );
+}
+
+#[tokio::test]
+async fn done_task_join_preserves_done_at_and_unicode_search_and_stale_edits_conflict() {
+    let state = test_state();
+    let session = seed_alice(&state).await;
+
+    let unicode_id = create_task_id(&state, &session, "Énergie").await;
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{unicode_id}"),
+        Some("application/json"),
+        r#"{"state":"Done"}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let done_at = tasks[0]["done_at"].as_str().unwrap().to_string();
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::POST,
+        &format!("/api/tasks/{unicode_id}/people"),
+        Some("application/json"),
+        "{}",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks[0]["state"], "Done");
+    assert_eq!(tasks[0]["done_at"], done_at);
+
+    let (_, body) = get(&state, "/api/tasks?q=%C3%A9nergie").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(tasks.as_array().unwrap().len(), 1);
+
+    let id = create_task_id(&state, &session, "Stale task").await;
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let stale = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["id"] == id)
+        .unwrap();
+    assert_eq!(stale["revision"], 0);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{id}"),
+        Some("application/json"),
+        r#"{"note":"new","revision":0}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        &format!("/api/tasks/{id}"),
+        Some("application/json"),
+        r#"{"title":"Stale task","note":"note","state":"Working","revision":0}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, body) = get(&state, "/api/tasks").await;
+    let tasks: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let task = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["id"] == id)
+        .unwrap();
+    assert_eq!(task["note"], "new");
+    assert_eq!(task["state"], "Open");
+    assert_eq!(task["revision"], 1);
+
+    let (status, headers, _) = site_request_extra(
+        &state,
+        Method::POST,
+        &format!("/api/tasks/{id}"),
+        Some("application/x-www-form-urlencoded"),
+        "title=Stale+task&note=new&state=Open&revision=1",
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers.get("location").unwrap().to_str().unwrap(), "/tasks");
+}

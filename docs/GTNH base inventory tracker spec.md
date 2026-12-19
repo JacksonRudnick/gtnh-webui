@@ -232,7 +232,8 @@ Four pages, built for a phone or second monitor while playing.
 ### Access
 
 - The ingest route listens on port 8787 inside the Docker network and is exposed only to other containers. Crafty reaches it at `http://gtnh-webui:8787/ingest/round`. Do not publish the port on the host or put it behind the public hostname.
-- The site is public, so Cloudflare Access makes each person sign in before anything loads. Only emails on our list get through. The tunnel alone does not do this. Only the tunnel may reach the site’s port, so nobody can go around the login.
+- The site is public and readable by anyone. Only linked browser sessions, or an unlocked admin for task actions, can change anything. Admin unlock needs `ADMIN_PASSWORD`.
+- Clicking **Link my account** issues or reuses a server-issued session cookie. Typing that code in game ties the browser session to the player.
 
 ### Item icons
 
@@ -244,17 +245,17 @@ The site also shows who is playing, a shared task list, and the team’s quest p
 
 ### Linking accounts
 
-A site login is tied to a Minecraft account by typing a code in game. Only linked players can change anything on the site.
+A browser session is tied to a Minecraft account by typing a code in game. Only linked browser sessions, or an unlocked admin for task actions, can change anything on the site.
 
-1. On the site, the player clicks **Link my account**. The site shows a 6-character code that expires in 10 minutes.
+1. On the site, the player clicks **Link my account**. The site issues or reuses a browser session cookie and shows a 6-character code that expires in 10 minutes.
 2. In game, they type `/stock link ABC123`.
-3. The mod sends the code with that player’s UUID and name.
-4. The web app ties the code’s email to that UUID if the player is in the configured team.
+3. The mod sends the code with that player’s UUID and name to `POST /ingest/link`.
+4. The web app ties the code’s browser session to that UUID if the player is in the configured team.
 
-- The email comes from Cloudflare Access. Check the signed `Cf-Access-Jwt-Assertion` token, not the plain email header.
-- One email links to one player. Linking again replaces the old link.
-- An admin, set by email in config, can remove links and edit any task.
-- Visitors who aren’t linked can read everything but change nothing.
+- Browser sessions are server-issued, expire after 30 days, and use a `__Host-` cookie.
+- One browser session links to one player. Linking again replaces the old link.
+- An admin, unlocked with `ADMIN_PASSWORD`, can remove links and edit any task.
+- Visitors who aren’t linked can read everything but change nothing, except an admin unlocked with `ADMIN_PASSWORD` can change tasks.
 
 ### Player status
 
@@ -274,12 +275,13 @@ A shared list of what needs doing and who is on it. It is deliberately not a ful
 | Note | Optional longer text |
 | State | Open, Working or Done |
 | Who | Players working on it, shown as faces. Anyone can join or leave a task |
-| Created by | Linked player, set automatically |
+| Created by | Linked player or admin, set automatically |
 | Updated | Time of last change |
 
-- Only linked players can create, edit, take or finish tasks.
-- Done tasks drop off the main list after 7 days but stay searchable.
-- Keep a log of who changed what. With shared editing, “who deleted my task” will come up.
+- Linked players can create, edit, change state, join, leave, or delete tasks. An unlocked admin can also create, edit, change state, or delete any task even without a linked Minecraft account; joining a task requires a linked player.
+- Joining an Open task sets it to Working; leaving does not change the state.
+- Done tasks drop off the main list 7 days after `done_at` but stay searchable.
+- Keep a log of who changed what, including deletes. Recent activity is shown on `/tasks`.
 
 ### Quest progress
 
@@ -301,11 +303,12 @@ The Quests page shows:
 
 | Table | One row per | Main columns |
 | --- | --- | --- |
-| `players` | Team member | UUID, name, email, linked at, status line, online, last seen |
-| `link_codes` | Pending link | code, email, expires at |
-| `tasks` | Task | title, note, state, created by, updated |
+| `players` | Team member | UUID, name, browser session, linked at, status line, online, last seen |
+| `link_codes` | Pending link | code, browser session, expires at |
+| `browser_sessions` | Browser session | token, expires at |
+| `tasks` | Task | title, note, state, created by, updated, done at, revision |
 | `task_people` | Player on a task | task ID, player UUID |
-| `task_log` | Change to a task | task ID, player, what changed, time |
+| `task_log` | Change to a task | task ID, title snapshot, actor, what changed, time |
 | `quests` | Quest | ID, name, description, quest line, prerequisites, icon item |
 | `quest_done` | Finished quest | quest ID, finished at, finished by |
 
@@ -316,7 +319,7 @@ New ingest routes: `POST /ingest/link` and `POST /ingest/quests`. Online players
 Only steps 1 and 2 are realistic before the server starts on Dec 26, 2026. Step 3 should follow quickly, because use that isn’t recorded is lost.
 
 1. **Read one chest.** The mod loads on a 2.9.3 server and `/stock inspect` prints a chest, a barrel and a drawer correctly.
-2. **Search.** Rounds reach the web app, and the Items and Item detail pages work with a login.
+2. **Search.** Rounds reach the web app, and the Items and Item detail pages work publicly.
 3. **Usage.** Carried items, the two-round check and hourly use are recorded.
 4. **Low list.** The Low page, minimums and hiding work.
 5. **More storage.** Super and quantum chests, Ender Storage and the unsupported storage report.
@@ -346,10 +349,11 @@ Steps 7 and 8 can move ahead of 3 if the team wants them sooner. Step 9 needs on
 | --- | --- | --- | --- |
 | Web app stack | Rust with SQLite in one Docker container | One small program and one file to back up | Agreed |
 | Web UI container | Compose service `gtnh-webui` on the same network as Crafty, ingest port 8787 internal only | Crafty reaches it at `http://gtnh-webui:8787/ingest/round` with no host port or firewall rule | Agreed |
-| Login | Cloudflare Access in front of the site | The tunnel is already in place, so there is no login code to write | Agreed |
+| Site access | Public read-only site; browser session cookie linked by in-game code | The team wanted a public site, and the in-game code proves Minecraft account ownership | Agreed |
 | Whose claims | One named team in config | Simplest, but only works if all 7 of us join the same team | Agreed |
 | Private stashes | Tracked unless someone runs `/stock ignore` | A forgotten chest is still found, but everyone must know about the command | Agreed |
-| Account linking | Code from the site, typed in game | Proves a person owns the Minecraft account they claim | Agreed |
+| Account linking | Code from the site tied to a browser session, typed in game | Proves a person owns the Minecraft account they claim | Agreed |
+| Admin access | `ADMIN_PASSWORD` unlock cookie | Admin actions are rare and the site is public | Agreed |
 | Quest progress | One shared quest book party | One set of progress to show for the whole team | Agreed |
 | Per-block allow list | None. Storage types are allow-listed, and `/stock ignore` hides single containers | Every supported container counts without trusting it by hand | Agreed |
 | Ignore command | Any player can use it, it toggles tracking, and shared storage is hidden as a whole | Private stashes do not need an operator | Agreed |

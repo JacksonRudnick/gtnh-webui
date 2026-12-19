@@ -138,15 +138,15 @@ Add these one at a time, in the order you will meet them in the pack. Each is on
 
 A linked player’s face, online status and status line show on the site. Stages 7 and 8 don’t need usage tracking, so they can come before stage 5 if the team wants them sooner.
 
-- [ ] Check the signed `Cf-Access-Jwt-Assertion` token on every request. Use its email as the person’s identity.
-- [ ] Add **Link my account** on the site: make a 6-character code that expires in 10 minutes.
-- [ ] Add `/stock link <code>` in game, open to all players. Send the code, UUID and name to `POST /ingest/link`.
-- [ ] Only link players who are in the configured team. Reply in game with success or the reason it failed.
-- [ ] Add `/stock me <text>` for the status line, up to 60 characters. Send it with the next round.
-- [ ] Fetch each skin from Mojang by UUID, crop the 8 by 8 face, and cache it for a day.
-- [ ] Set an admin email in config. The admin can remove links.
+- [x] Keep the site public. Give each browser a session cookie and tie it to a Minecraft account with a 6-character in-game code.
+- [x] Add **Link my account** on the site: make a 6-character code that expires in 10 minutes.
+- [x] Add `/stock link <code>` in game, open to all players. Send the code, UUID and name to `POST /ingest/link`.
+- [x] Only link players who are in the configured team. Reply in game with success or the reason it failed.
+- [x] Add `/stock me <text>` for the status line, up to 60 characters. Send it with the next round.
+- [x] Fetch each skin from Mojang by UUID, crop the 8 by 8 face, and cache it for a day.
+- [x] Set `ADMIN_PASSWORD` in config. The admin can remove links.
 
-**Check:** link two accounts from two different emails. Try linking with an expired code, a wrong code, and a player outside the team: all three must fail. Faces and online status must match who is on the server.
+**Check:** link two browsers. Try linking with an expired code, a wrong code, and a player outside the team: all three must fail. Faces and online status must match who is on the server.
 
 ## Stage 8: Tasks
 

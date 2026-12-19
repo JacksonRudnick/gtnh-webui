@@ -2,9 +2,11 @@ pub mod api;
 pub mod auth;
 pub mod db;
 pub mod faces;
+pub mod forms;
 pub mod ingest;
 pub mod limits;
 pub mod players;
+pub mod tasks;
 
 use std::sync::{Arc, Mutex};
 
@@ -36,6 +38,7 @@ pub fn site_router(state: AppState) -> Router {
         .route("/items/{key}", axum::routing::get(api::item_detail_page))
         .route("/storage", axum::routing::get(api::storage_page))
         .route("/players", axum::routing::get(players::players_page))
+        .route("/tasks", axum::routing::get(tasks::tasks_page))
         .route("/faces/{file}", axum::routing::get(faces::face_png))
         .route("/api/items", axum::routing::get(api::items_json))
         .route("/api/items/{key}", axum::routing::get(api::item_json))
@@ -50,6 +53,20 @@ pub fn site_router(state: AppState) -> Router {
         .route(
             "/api/players/{uuid}/unlink",
             axum::routing::post(players::admin_unlink),
+        )
+        .route(
+            "/api/tasks",
+            axum::routing::get(tasks::tasks_json).post(tasks::create_task),
+        )
+        .route(
+            "/api/tasks/{id}",
+            axum::routing::put(tasks::update_task)
+                .post(tasks::update_task)
+                .delete(tasks::delete_task),
+        )
+        .route(
+            "/api/tasks/{id}/people",
+            axum::routing::post(tasks::task_people).delete(tasks::leave_task_handler),
         )
         .with_state(state)
 }
