@@ -3,12 +3,12 @@ pub mod auth;
 pub mod db;
 pub mod faces;
 pub mod ingest;
+pub mod limits;
 pub mod players;
 
 use std::sync::{Arc, Mutex};
 
 use axum::extract::DefaultBodyLimit;
-use axum::middleware;
 use axum::Router;
 
 #[derive(Clone)]
@@ -18,6 +18,7 @@ pub struct AppState {
     pub auth: auth::AuthConfig,
     pub http: reqwest::Client,
     pub mojang_profile_base: String,
+    pub limits: limits::RateLimits,
 }
 
 pub fn ingest_router(state: AppState) -> Router {
@@ -29,7 +30,7 @@ pub fn ingest_router(state: AppState) -> Router {
 }
 
 pub fn site_router(state: AppState) -> Router {
-    let protected = Router::new()
+    Router::new()
         .route("/", axum::routing::get(api::items_page))
         .route("/items", axum::routing::get(api::items_page))
         .route("/items/{key}", axum::routing::get(api::item_detail_page))
@@ -50,9 +51,5 @@ pub fn site_router(state: AppState) -> Router {
             "/api/players/{uuid}/unlink",
             axum::routing::post(players::admin_unlink),
         )
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_access,
-        ));
-    protected.with_state(state)
+        .with_state(state)
 }

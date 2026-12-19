@@ -166,12 +166,12 @@ pub fn apply_link(conn: &mut Connection, link: &LinkIn, now: i64) -> rusqlite::R
     let tx = conn.transaction()?;
     let found: Option<(String, i64)> = tx
         .query_row(
-            "SELECT email, expires_at FROM link_codes WHERE code = ?1",
+            "SELECT browser_token, expires_at FROM link_codes WHERE code = ?1",
             params![code],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (email, expires_at) = match found {
+    let (browser_token, expires_at) = match found {
         Some(found) => found,
         None => return Ok(LinkOutcome::WrongCode),
     };
@@ -181,17 +181,17 @@ pub fn apply_link(conn: &mut Connection, link: &LinkIn, now: i64) -> rusqlite::R
         return Ok(LinkOutcome::Expired);
     }
     tx.execute(
-        "UPDATE players SET email = NULL, linked_at = NULL WHERE email = ?1 AND uuid <> ?2",
-        params![email, uuid],
+        "UPDATE players SET browser_token = NULL, linked_at = NULL WHERE browser_token = ?1 AND uuid <> ?2",
+        params![browser_token, uuid],
     )?;
     tx.execute(
-        "INSERT INTO players (uuid, name, email, linked_at, status, online, last_seen) \
+        "INSERT INTO players (uuid, name, browser_token, linked_at, status, online, last_seen) \
          VALUES (?1, ?2, ?3, ?4, '', 0, NULL) \
-         ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, email = excluded.email, \
+         ON CONFLICT(uuid) DO UPDATE SET name = excluded.name, browser_token = excluded.browser_token, \
          linked_at = excluded.linked_at",
-        params![uuid, name, email, now],
+        params![uuid, name, browser_token, now],
     )?;
-    tx.execute("DELETE FROM link_codes WHERE email = ?1", params![email])?;
+    tx.execute("DELETE FROM link_codes WHERE browser_token = ?1", params![browser_token])?;
     tx.commit()?;
     Ok(LinkOutcome::Linked)
 }
@@ -343,7 +343,7 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
         let mut linked = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT uuid FROM players WHERE email IS NOT NULL AND email <> ''",
+                "SELECT uuid FROM players WHERE browser_token IS NOT NULL AND browser_token <> ''",
             )?;
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
             for row in rows {
@@ -353,7 +353,7 @@ pub fn apply_round(conn: &mut Connection, round: &Round) -> rusqlite::Result<Out
         for uuid in linked {
             if !roster.contains(&uuid) {
                 tx.execute(
-                    "UPDATE players SET email = NULL, linked_at = NULL WHERE uuid = ?1",
+                    "UPDATE players SET browser_token = NULL, linked_at = NULL WHERE uuid = ?1",
                     params![uuid],
                 )?;
             }

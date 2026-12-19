@@ -2,81 +2,16 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use gtnh_webui::auth::AuthConfig;
 use gtnh_webui::db;
+use gtnh_webui::limits::RateLimits;
 use gtnh_webui::{ingest_router, site_router, AppState};
 use http_body_util::BodyExt;
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use rusqlite::Connection;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tower::ServiceExt;
 
 const TOKEN: &str = "secret-token";
-const TEST_AUD: &str = "test-aud";
-const TEST_ISSUER: &str = "https://test.cloudflareaccess.com";
-const TEST_KID: &str = "test-key";
-const ADMIN_EMAIL: &str = "admin@example.com";
 const ADMIN_PASSWORD: &str = "admin-secret";
-
-const TEST_PRIVATE_PEM: &str = r#"-----BEGIN RSA PRIVATE KEY-----
-MIIEpAIBAAKCAQEAukkBKnpHY4NQc0hd3H8ZyONylkMxhV/o6V6S8wwfl/b7q3hk
-OvOBohf/QpB0ooUkySMnnQ5DazU/J7wuaHKgdIDsyXikcWaVmAkW50RZq57nPPZv
-ybmAiyU/ZLP8I00Uqgf4hekbtGXRjjaGrgl1yhE84TmjyBIVKkbQXwiO1GxXtQrK
-scs+uY5tENZakwTXqeP7KQ2rfT0UkhJPi004FSVVbgqO+zXUXw8DvNzipU/0gOlC
-fAT+QL8ryyOIoTj1TZxPal5Cdyn8M+Cwinbu5uyrSzIkHgdqpv1lkFiw0XxMaM8I
-2xtyhiGZEEfBuuJjNaqMT0kGGeM2t4DP7lOS7QIDAQABAoIBAQCzwNReL8YJMWIF
-C/R+Wyr/XPJqKoZzg7vUzMyRuMYXtlzc9fwJooUZa3yFt6zEUiPP7ptAAs5teeDq
-L7y8TrekE+/o7QAI6Qs6vLKcEKlSYLATdF0kU1rFafjE7KRFUBC7jZtzZB+2sHVI
-fDbzYu+FP6L2Vc9DtKc1t0VEHpbsQ8XIbKgwJbrvokvsrlrhAAUbVlqNQHG6OhMo
-syOqimzJXy95GVE3l6dHFomfS7TCntZoW6FyosgqGeMd9YJdwOUDR3/5dVPskxOA
-5Wa9PXpv7hpV4OeGbgKoCJJyJ/oP41hfcyX5xTyB26sZl5wMYFJz67CLIPC8/StT
-+asKFw0hAoGBAN7yyn1EbtsSAwqU5aEB9fyEkOSt0j55cawmoe1RjY9//m6DRvzx
-oaqrrkQv5HzbkfJxt56Lf295eSodtP5ReepWsnNyxR4QIkV43lbCS+13XHJURWUq
-ahnUB6W8yeRgYXHlwU+Sev+w3nk8qHuHwlyHehyIF9poMNYLyAmUzM9ZAoGBANXm
-yrrgnZzL5VHiATwlWH294n9bpgqppLXQFilTh+b5KlCynPVEApOIOb3Y2exLStF5
-DGX5QbQlsBptqsZ0HiFi7HxHDLso0YJKhBUwDezUQi+ABaHYG/xNiVvLRgttYxZh
-cJkFOGwqV1UxMSJPGrQX6/86gVpFsmzHNnHuTqG1AoGBAM6zeSrkvIadT3aLD87T
-+5VP7uolgexsOgiqlKxrVPy7ZVBeo/01pXaPz3TmlkdwZwLJjb0Phmn6zGxQuJKl
-RYwPL0m8GadCvBN++VykrTKP3IUfPmuKBG7H1wNBYkk7Vnz7z9sParwO5mSu6WIG
-Pxv8eyliwAK9YLHCoIbJj42ZAoGAdwqnftNsxAtxh12JJGkAU5Ju0EQ4Jyz8Xrb8
-7mjvdGrs0tZkpdcAvAyPXgmmVmwcqnF8pe/PUiu7Uyn/ZczPy/La+9sqyapQ1vsT
-gRsqVMhYQUk1WToFcSfRrwV06P0qrRTzbiXKnd/+lIn490gg62N40qVDwfKR9xnz
-QfrHRhUCgYBfVCYQ+mqv14d7gWFraRUBtDca7S7/3wTVdPSgf0OmsDqijaSa0jaI
-77anoljWym7DjN/a5oDwr7NsakK7QnQKr6HqCZX18Ytup3Upl73KC3H8SCVI2dq5
-8s1P382WD92D+CCW8m3PkwLS2Two4u1uJmzKMsDHB35I+k/9D/iCBw==
------END RSA PRIVATE KEY-----"#;
-
-const TEST_PUBLIC_PEM: &str = r#"-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAukkBKnpHY4NQc0hd3H8Z
-yONylkMxhV/o6V6S8wwfl/b7q3hkOvOBohf/QpB0ooUkySMnnQ5DazU/J7wuaHKg
-dIDsyXikcWaVmAkW50RZq57nPPZvybmAiyU/ZLP8I00Uqgf4hekbtGXRjjaGrgl1
-yhE84TmjyBIVKkbQXwiO1GxXtQrKscs+uY5tENZakwTXqeP7KQ2rfT0UkhJPi004
-FSVVbgqO+zXUXw8DvNzipU/0gOlCfAT+QL8ryyOIoTj1TZxPal5Cdyn8M+Cwinbu
-5uyrSzIkHgdqpv1lkFiw0XxMaM8I2xtyhiGZEEfBuuJjNaqMT0kGGeM2t4DP7lOS
-7QIDAQAB
------END PUBLIC KEY-----"#;
-
-fn token_with(email: &str, aud: &str, issuer: &str, exp: i64) -> String {
-    let now = chrono::Utc::now().timestamp();
-    let claims = serde_json::json!({
-        "email": email,
-        "aud": aud,
-        "iss": issuer,
-        "iat": now,
-        "exp": exp,
-    });
-    let mut header = Header::new(Algorithm::RS256);
-    header.kid = Some(TEST_KID.to_string());
-    encode(
-        &header,
-        &claims,
-        &EncodingKey::from_rsa_pem(TEST_PRIVATE_PEM.as_bytes()).unwrap(),
-    )
-    .unwrap()
-}
-
-fn token_for(email: &str) -> String {
-    token_with(email, TEST_AUD, TEST_ISSUER, chrono::Utc::now().timestamp() + 3600)
-}
 
 fn test_state() -> AppState {
     let mut conn = Connection::open_in_memory().unwrap();
@@ -84,37 +19,18 @@ fn test_state() -> AppState {
     AppState {
         db: Arc::new(Mutex::new(conn)),
         token: TOKEN.to_string(),
-        auth: AuthConfig::for_tests(
-            TEST_AUD,
-            TEST_ISSUER,
-            TEST_KID,
-            TEST_PUBLIC_PEM.as_bytes(),
-            ADMIN_EMAIL,
-            ADMIN_PASSWORD,
-        ),
+        auth: AuthConfig::for_tests(ADMIN_PASSWORD),
         http: reqwest::Client::builder()
             .timeout(Duration::from_millis(300))
             .build()
             .unwrap(),
-        mojang_profile_base: "http://127.0.0.1:1".to_string(),
+        mojang_profile_base: "http://[IP_ADDRESS]:1".to_string(),
+        limits: RateLimits::new(),
     }
 }
 
 async fn post_round(state: &AppState, token: Option<&str>, body: &str) -> (StatusCode, String) {
-    let mut builder = Request::builder()
-        .method("POST")
-        .uri("/ingest/round")
-        .header("content-type", "application/json");
-    if let Some(token) = token {
-        builder = builder.header("authorization", format!("Bearer {token}"));
-    }
-    let response = ingest_router(state.clone())
-        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
-        .await
-        .unwrap();
-    let status = response.status();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, String::from_utf8_lossy(&bytes).to_string())
+    post_ingest_at(state, token, "/ingest/round", body).await
 }
 
 async fn post_ingest_at(
@@ -141,16 +57,24 @@ async fn post_ingest_at(
 
 async fn site_request_extra(
     state: &AppState,
-    email: Option<&str>,
     method: Method,
     uri: &str,
     content_type: Option<&str>,
     body: &str,
     extra: &[(&str, &str)],
 ) -> (StatusCode, HeaderMap, String) {
+    let has_host = extra
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("host"));
+    let has_origin = extra
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("origin"));
     let mut builder = Request::builder().method(method).uri(uri);
-    if let Some(email) = email {
-        builder = builder.header("cf-access-jwt-assertion", token_for(email));
+    if !has_host {
+        builder = builder.header("host", "example.test");
+    }
+    if !has_origin {
+        builder = builder.header("origin", "https://example.test");
     }
     if let Some(content_type) = content_type {
         builder = builder.header("content-type", content_type);
@@ -170,26 +94,20 @@ async fn site_request_extra(
 
 async fn site_request(
     state: &AppState,
-    email: Option<&str>,
     method: Method,
     uri: &str,
     content_type: Option<&str>,
     body: &str,
 ) -> (StatusCode, HeaderMap, String) {
-    site_request_extra(state, email, method, uri, content_type, body, &[]).await
+    site_request_extra(state, method, uri, content_type, body, &[]).await
 }
 
-async fn site_raw_get(
-    state: &AppState,
-    email: &str,
-    uri: &str,
-) -> (StatusCode, HeaderMap, Vec<u8>) {
+async fn site_raw_get(state: &AppState, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
     let response = site_router(state.clone())
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri(uri)
-                .header("cf-access-jwt-assertion", token_for(email))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -201,13 +119,9 @@ async fn site_raw_get(
     (status, headers, bytes.to_vec())
 }
 
-async fn get_as(state: &AppState, email: &str, uri: &str) -> (StatusCode, String) {
-    let (status, _, body) = site_request(state, Some(email), Method::GET, uri, None, "").await;
-    (status, body)
-}
-
 async fn get(state: &AppState, uri: &str) -> (StatusCode, String) {
-    get_as(state, "member@example.com", uri).await
+    let (status, _, body) = site_request(state, Method::GET, uri, None, "").await;
+    (status, body)
 }
 
 fn full_round() -> String {
@@ -737,21 +651,37 @@ async fn ingest_accepts_unsupported_report_over_default_two_megabyte_limit() {
     assert_eq!(status, StatusCode::OK);
 }
 
-async fn start_link_code(state: &AppState, email: &str) -> String {
-    let (status, _, body) = site_request(
+async fn start_link_code(
+    state: &AppState,
+    cookie: Option<&str>,
+) -> (String, String) {
+    let extra: Vec<(&str, &str)> = cookie
+        .map(|value| vec![("cookie", value)])
+        .unwrap_or_default();
+    let (status, headers, body) = site_request_extra(
         state,
-        Some(email),
         Method::POST,
         "/api/link/start",
         Some("application/json"),
         "{}",
+        &extra,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "start link body: {body}");
     let value: serde_json::Value = serde_json::from_str(&body).unwrap();
     let code = value["code"].as_str().unwrap().to_string();
     assert_eq!(code.len(), 6);
-    code
+    let session = headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(session.starts_with("__Host-stock_session="));
+    (code, session)
 }
 
 async fn link_ingest(state: &AppState, code: &str, uuid: &str, name: &str) -> (StatusCode, String) {
@@ -779,52 +709,36 @@ fn round_with_players(round: i64, full: bool, players: serde_json::Value) -> Str
     body.to_string()
 }
 
+async fn seed_alice(state: &AppState) -> String {
+    let (status, _) = post_round(
+        state,
+        Some(TOKEN),
+        &round_with_players(
+            1,
+            true,
+            serde_json::json!([
+                { "uuid": "u1", "name": "Alice", "online": true }
+            ]),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (code, session) = start_link_code(state, None).await;
+    let (status, _) = link_ingest(state, &code, "u1", "Alice").await;
+    assert_eq!(status, StatusCode::OK);
+    session
+}
+
 #[tokio::test]
-async fn site_requires_valid_cloudflare_jwt() {
+async fn site_is_public_without_access_login() {
     let state = test_state();
-    let (status, _, _) =
-        site_request(&state, None, Method::GET, "/api/items", None, "").await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let expired = token_with(
-        "member@example.com",
-        TEST_AUD,
-        TEST_ISSUER,
-        chrono::Utc::now().timestamp() - 3600,
-    );
-    let response = site_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/api/items")
-                .header("cf-access-jwt-assertion", expired)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-
-    let wrong_aud = token_with(
-        "member@example.com",
-        "wrong-aud",
-        TEST_ISSUER,
-        chrono::Utc::now().timestamp() + 3600,
-    );
-    let response = site_router(state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/api/items")
-                .header("cf-access-jwt-assertion", wrong_aud)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-
-    let (status, body) = get_as(&state, "member@example.com", "/api/items").await;
+    let (status, body) = get(&state, "/api/items").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body.trim(), "[]");
+    let (status, page) = get(&state, "/players").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("This browser is not linked"));
+    assert!(page.contains("Admin"));
 }
 
 #[tokio::test]
@@ -844,7 +758,7 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let code = start_link_code(&state, "alice@example.com").await;
+    let (code, session) = start_link_code(&state, None).await;
     let (status, body) = link_ingest(&state, "NOPE00", "u1", "Alice").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains("Wrong code"));
@@ -852,7 +766,7 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
     let (status, body) = link_ingest(&state, &code, "u1", "Alice").await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let (status, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (status, body) = get(&state, "/api/players").await;
     assert_eq!(status, StatusCode::OK);
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players.as_array().unwrap().len(), 1);
@@ -860,73 +774,75 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
     assert_eq!(players[0]["name"], "Alice");
     assert_eq!(players[0]["online"], true);
     assert_eq!(players[0]["status"], "");
+    assert!(players[0].get("email").is_none());
 
-    let (status, _, page) = site_request(
+    let (status, _, page) = site_request_extra(
         &state,
-        Some("alice@example.com"),
         Method::GET,
         "/players",
         None,
         "",
+        &[("cookie", session.as_str())],
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Alice"));
+    assert!(page.contains("Linked to"));
     assert!(page.contains("/faces/u1.png"));
     assert!(page.contains("http-equiv=\"refresh\" content=\"30\""));
 
-    let (status, _, body) = site_request(
+    let (status, _, body) = site_request_extra(
         &state,
-        Some("alice@example.com"),
         Method::PUT,
         "/api/me/status",
         Some("application/json"),
         r#"{"status":"mining titanium"}"#,
+        &[("cookie", session.as_str())],
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players[0]["status"], "mining titanium");
 
-    let too_long = "x".repeat(61);
-    let (status, _, _) = site_request(
+    let (status, _, _) = site_request_extra(
         &state,
-        Some("alice@example.com"),
+        Method::PUT,
+        "/api/me/status",
+        Some("application/json"),
+        r#"{"status":"nope"}"#,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let too_long = "x".repeat(61);
+    let (status, _, _) = site_request_extra(
+        &state,
         Method::PUT,
         "/api/me/status",
         Some("application/json"),
         &serde_json::json!({ "status": too_long }).to_string(),
+        &[("cookie", session.as_str())],
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     for malformed in ["{", "{}"] {
-        let (status, _, _) = site_request(
+        let (status, _, _) = site_request_extra(
             &state,
-            Some("alice@example.com"),
             Method::PUT,
             "/api/me/status",
             Some("application/json"),
             malformed,
+            &[("cookie", session.as_str())],
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players[0]["status"], "mining titanium");
-
-    let (status, _, _) = site_request(
-        &state,
-        Some("bob@example.com"),
-        Method::PUT,
-        "/api/me/status",
-        Some("application/json"),
-        r#"{"status":"nope"}"#,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
 
     let (status, _) = post_round(
         &state,
@@ -952,13 +868,13 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
     round2["status_updates"] = serde_json::json!([{ "uuid": "u1", "status": "from game" }]);
     let (status, _) = post_round(&state, Some(TOKEN), &round2.to_string()).await;
     assert_eq!(status, StatusCode::OK);
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players[0]["online"], false);
     assert_eq!(players[0]["status"], "from game");
     assert!(players[0]["last_seen"].is_string());
 
-    let expired_code = start_link_code(&state, "alice@example.com").await;
+    let (expired_code, _) = start_link_code(&state, None).await;
     {
         let conn = state.db.lock().unwrap();
         conn.execute(
@@ -967,15 +883,15 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
         )
         .unwrap();
     }
-    let _other_code = start_link_code(&state, "bob@example.com").await;
+    let _other_code = start_link_code(&state, None).await;
     let (status, body) = link_ingest(&state, &expired_code, "u2", "Bob").await;
     assert_eq!(status, StatusCode::GONE);
     assert!(body.contains("Code expired"));
 
-    let replacement = start_link_code(&state, "alice@example.com").await;
+    let (replacement, session) = start_link_code(&state, Some(&session)).await;
     let (status, _) = link_ingest(&state, &replacement, "u2", "Bob").await;
     assert_eq!(status, StatusCode::OK);
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players.as_array().unwrap().len(), 1);
     assert_eq!(players[0]["uuid"], "u2");
@@ -993,34 +909,28 @@ async fn linking_codes_expiry_players_status_and_replacement_work() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert!(players.as_array().unwrap().is_empty());
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        "/api/me/status",
+        Some("application/json"),
+        r#"{"status":"after revoke"}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
-async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
+async fn admin_unlink_requires_password_and_unlock_cookie() {
     let state = test_state();
-    let (status, _) = post_round(
-        &state,
-        Some(TOKEN),
-        &round_with_players(
-            1,
-            true,
-            serde_json::json!([
-                { "uuid": "u1", "name": "Alice", "online": true }
-            ]),
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let code = start_link_code(&state, "alice@example.com").await;
-    let (status, _) = link_ingest(&state, &code, "u1", "Alice").await;
-    assert_eq!(status, StatusCode::OK);
+    let _session = seed_alice(&state).await;
 
     let (status, _, _) = site_request(
         &state,
-        Some("alice@example.com"),
         Method::POST,
         "/api/players/u1/unlink",
         Some("application/json"),
@@ -1031,7 +941,6 @@ async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
 
     let (status, _, _) = site_request(
         &state,
-        Some(ADMIN_EMAIL),
         Method::POST,
         "/api/admin/unlock",
         Some("application/json"),
@@ -1040,27 +949,8 @@ async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let state = test_state();
-    let (status, _) = post_round(
-        &state,
-        Some(TOKEN),
-        &round_with_players(
-            1,
-            true,
-            serde_json::json!([
-                { "uuid": "u1", "name": "Alice", "online": true }
-            ]),
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let code = start_link_code(&state, "alice@example.com").await;
-    let (status, _) = link_ingest(&state, &code, "u1", "Alice").await;
-    assert_eq!(status, StatusCode::OK);
-
     let (status, headers, _) = site_request(
         &state,
-        Some(ADMIN_EMAIL),
         Method::POST,
         "/api/admin/unlock",
         Some("application/json"),
@@ -1077,11 +967,10 @@ async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
         .next()
         .unwrap()
         .to_string();
-    assert!(cookie.starts_with("admin_session="));
+    assert!(cookie.starts_with("__Host-admin_session="));
 
     let (status, _, _) = site_request(
         &state,
-        Some(ADMIN_EMAIL),
         Method::POST,
         "/api/players/u1/unlink",
         Some("application/json"),
@@ -1092,7 +981,6 @@ async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
 
     let (status, _, body) = site_request_extra(
         &state,
-        Some(ADMIN_EMAIL),
         Method::POST,
         "/api/players/u1/unlink",
         Some("application/json"),
@@ -1101,7 +989,7 @@ async fn admin_unlink_requires_admin_email_password_and_unlock_cookie() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     assert_eq!(body.trim(), "[]");
 }
 
@@ -1116,7 +1004,7 @@ async fn faces_are_cached_and_missing_face_falls_back_to_placeholder() {
         )
         .unwrap();
     }
-    let (status, headers, bytes) = site_raw_get(&state, "member@example.com", "/faces/u1.png").await;
+    let (status, headers, bytes) = site_raw_get(&state, "/faces/u1.png").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         headers.get("content-type").unwrap().to_str().unwrap(),
@@ -1124,37 +1012,22 @@ async fn faces_are_cached_and_missing_face_falls_back_to_placeholder() {
     );
     assert_eq!(bytes, vec![1u8, 2, 3, 4]);
 
-    let (status, _, _) = site_raw_get(&state, "member@example.com", "/faces/missing.png").await;
+    let (status, _, _) = site_raw_get(&state, "/faces/missing.png").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
-async fn html_forms_redirect_and_set_admin_cookie() {
+async fn html_forms_redirect_and_set_cookies() {
     let state = test_state();
-    let (status, _) = post_round(
-        &state,
-        Some(TOKEN),
-        &round_with_players(
-            1,
-            true,
-            serde_json::json!([
-                { "uuid": "u1", "name": "Alice", "online": true }
-            ]),
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let code = start_link_code(&state, "alice@example.com").await;
-    let (status, _) = link_ingest(&state, &code, "u1", "Alice").await;
-    assert_eq!(status, StatusCode::OK);
+    let session = seed_alice(&state).await;
 
-    let (status, headers, _) = site_request(
+    let (status, headers, _) = site_request_extra(
         &state,
-        Some("alice@example.com"),
         Method::POST,
         "/api/me/status",
         Some("application/x-www-form-urlencoded"),
         "status=mining+iron",
+        &[("cookie", session.as_str())],
     )
     .await;
     assert_eq!(status, StatusCode::SEE_OTHER);
@@ -1162,26 +1035,31 @@ async fn html_forms_redirect_and_set_admin_cookie() {
         headers.get("location").unwrap().to_str().unwrap(),
         "/players?message=status_saved"
     );
-    let (_, body) = get_as(&state, "alice@example.com", "/api/players").await;
+    let (_, body) = get(&state, "/api/players").await;
     let players: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(players[0]["status"], "mining iron");
 
-    let (status, headers, _) = site_request(
+    let (status, headers, _) = site_request_extra(
         &state,
-        Some("bob@example.com"),
         Method::POST,
         "/api/link/start",
         Some("application/x-www-form-urlencoded"),
         "",
+        &[],
     )
     .await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let location = headers.get("location").unwrap().to_str().unwrap();
     assert!(location.starts_with("/players?code="));
+    assert!(headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("__Host-stock_session="));
 
     let (status, headers, _) = site_request(
         &state,
-        Some(ADMIN_EMAIL),
         Method::POST,
         "/api/admin/unlock",
         Some("application/x-www-form-urlencoded"),
@@ -1195,4 +1073,142 @@ async fn html_forms_redirect_and_set_admin_cookie() {
         .to_str()
         .unwrap()
         .contains("admin_session="));
+}
+
+
+#[tokio::test]
+async fn csrf_rejects_cross_origin_link_start_and_admin_unlock_without_cookie() {
+    let state = test_state();
+    let response = site_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/link/start")
+                .header("host", "example.test")
+                .header("origin", "https://evil.test")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.headers().get("set-cookie").is_none());
+
+    let response = site_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/admin/unlock")
+                .header("host", "example.test")
+                .header("origin", "https://evil.test")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"password":"admin-secret"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.headers().get("set-cookie").is_none());
+}
+
+#[tokio::test]
+async fn admin_unlock_rate_limits_repeated_failures() {
+    let state = test_state();
+    for _ in 0..5 {
+        let (status, _, _) = site_request(
+            &state,
+            Method::POST,
+            "/api/admin/unlock",
+            Some("application/json"),
+            r#"{"password":"wrong"}"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _, _) = site_request(
+        &state,
+        Method::POST,
+        "/api/admin/unlock",
+        Some("application/json"),
+        &serde_json::json!({ "password": ADMIN_PASSWORD }).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn expired_browser_session_loses_access_and_clients_cannot_choose_token() {
+    let state = test_state();
+    let session = seed_alice(&state).await;
+    {
+        let conn = state.db.lock().unwrap();
+        conn.execute("UPDATE browser_sessions SET expires_at = 1", [])
+            .unwrap();
+    }
+    let (status, _, _) = site_request_extra(
+        &state,
+        Method::PUT,
+        "/api/me/status",
+        Some("application/json"),
+        r#"{"status":"expired"}"#,
+        &[("cookie", session.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, body) = get(&state, "/api/players").await;
+    assert_eq!(body.trim(), "[]");
+
+    let forged_token = "A".repeat(32);
+    let forged_cookie = format!("__Host-stock_session={forged_token}");
+    let (status, headers, _) = site_request_extra(
+        &state,
+        Method::POST,
+        "/api/link/start",
+        Some("application/json"),
+        "{}",
+        &[("cookie", forged_cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let new_cookie = headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(new_cookie.starts_with("__Host-stock_session="));
+    assert_ne!(new_cookie, forged_cookie);
+}
+
+#[tokio::test]
+async fn link_start_caps_outstanding_codes() {
+    let state = test_state();
+    {
+        let conn = state.db.lock().unwrap();
+        for i in 0..500 {
+            conn.execute(
+                "INSERT INTO link_codes (code, browser_token, expires_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    format!("C{i:05}"),
+                    format!("token{i}"),
+                    chrono::Utc::now().timestamp() + 600
+                ],
+            )
+            .unwrap();
+        }
+    }
+    let (status, headers, _) = site_request(
+        &state,
+        Method::POST,
+        "/api/link/start",
+        Some("application/json"),
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(headers.get("set-cookie").is_none());
 }

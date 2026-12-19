@@ -7,9 +7,6 @@ services:
     restart: unless-stopped
     environment:
       INGEST_TOKEN: ${INGEST_TOKEN:?Set INGEST_TOKEN in an untracked .env file}
-      ACCESS_TEAM_DOMAIN: ${ACCESS_TEAM_DOMAIN:?Set ACCESS_TEAM_DOMAIN in an untracked .env file}
-      ACCESS_AUD: ${ACCESS_AUD:?Set ACCESS_AUD in an untracked .env file}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in an untracked .env file}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in an untracked .env file}
       WEBUI_DB: /data/webui.sqlite
     # 8787 is the mod's ingest route; 8686 is the site the tunnel points at.

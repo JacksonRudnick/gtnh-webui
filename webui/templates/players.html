@@ -27,7 +27,6 @@ form { margin: 0.35rem 0; }
 <nav><a href="/items">Items</a> | <a href="/storage">Storage</a> | <a href="/players">Players</a></nav>
 <div class="banner{% if stale %} stale{% endif %}">{% if stale %}Data is old.{% endif %} Last round: {{ last_round_text }}</div>
 <h1>Players</h1>
-<p>Signed in as {{ email }}</p>
 {% if error_text.is_some() %}<p class="error">{{ error_text.as_deref().unwrap_or("") }}</p>{% endif %}
 {% if message_text.is_some() %}<p class="notice">{{ message_text.as_deref().unwrap_or("") }}</p>{% endif %}
 {% if linked_uuid.is_some() %}
@@ -37,7 +36,7 @@ form { margin: 0.35rem 0; }
 <button type="submit">Save status</button>
 </form>
 {% else %}
-<p>This email is not linked to a Minecraft account yet.</p>
+<p>This browser is not linked to a Minecraft account yet.</p>
 {% endif %}
 <form method="post" action="/api/link/start">
 <button type="submit">Link my account</button>
@@ -45,7 +44,6 @@ form { margin: 0.35rem 0; }
 {% if code.is_some() %}
 <p class="notice">Type <code>/stock link {{ code.as_deref().unwrap_or("") }}</code> in game within 10 minutes.</p>
 {% endif %}
-{% if is_admin %}
 <h2>Admin</h2>
 {% if admin_unlocked %}
 <p class="notice">Admin actions unlocked for 12 hours.</p>
@@ -54,7 +52,6 @@ form { margin: 0.35rem 0; }
 <input type="password" name="password" placeholder="Admin password">
 <button type="submit">Unlock admin</button>
 </form>
-{% endif %}
 {% endif %}
 <h2>Linked players</h2>
 <div class="cards">
@@ -67,11 +64,11 @@ form { margin: 0.35rem 0; }
 <small>{{ p.uuid }}</small><br>
 <span>{{ p.status }}</span><br>
 <small>Last seen: {{ p.last_seen_text }}</small>
-{% if is_admin %}{% if admin_unlocked %}
+{% if admin_unlocked %}
 <form method="post" action="/api/players/{{ p.uuid }}/unlink">
 <button type="submit">Unlink</button>
 </form>
-{% endif %}{% endif %}
+{% endif %}
 </div>
 </div>
 {% endfor %}

@@ -79,6 +79,19 @@ CREATE TABLE faces (
     png BLOB NOT NULL,
     fetched_at INTEGER NOT NULL
 );
+"#,
+    r#"
+ALTER TABLE players RENAME COLUMN email TO browser_token;
+ALTER TABLE link_codes RENAME COLUMN email TO browser_token;
+UPDATE players SET browser_token = NULL, linked_at = NULL;
+DELETE FROM link_codes;
+CREATE TABLE browser_sessions (
+    token TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX link_codes_expires_at ON link_codes(expires_at);
+CREATE INDEX link_codes_browser_token ON link_codes(browser_token);
+CREATE INDEX browser_sessions_expires_at ON browser_sessions(expires_at);
 "#];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -114,4 +127,81 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<(
         params![key, value],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_existing_stage7_database_and_resets_email_links() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for sql in &MIGRATIONS[..3] {
+            tx.execute_batch(sql).unwrap();
+        }
+        tx.pragma_update(None, "user_version", 3).unwrap();
+        tx.execute(
+            "INSERT INTO items (key, name, ore) VALUES ('a:1:0', 'Thing', '[]')",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO players (uuid, name, email, linked_at, status, online, last_seen) \
+             VALUES ('u1', 'Alice', 'alice@example.com', 10, 'mining', 1, 20)",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO link_codes (code, email, expires_at) VALUES ('ABC123', 'bob@example.com', 30)",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO faces (uuid, png, fetched_at) VALUES ('u1', ?1, 30)",
+            params![vec![1u8, 2, 3]],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO unsupported (id, class, dimension, x, y, z, last_seen) \
+             VALUES ('0:1:2:3', 'example.Machine', 0, 1, 2, 3, 30)",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+        let (name, token, status): (String, Option<String>, String) = conn
+            .query_row(
+                "SELECT name, browser_token, status FROM players WHERE uuid = 'u1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(name, "Alice");
+        assert_eq!(token, None);
+        assert_eq!(status, "mining");
+        let codes: i64 = conn
+            .query_row("SELECT COUNT(*) FROM link_codes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(codes, 0);
+        let faces: i64 = conn
+            .query_row("SELECT COUNT(*) FROM faces", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(faces, 1);
+        let unsupported: i64 = conn
+            .query_row("SELECT COUNT(*) FROM unsupported", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(unsupported, 1);
+        conn.execute(
+            "INSERT INTO browser_sessions (token, expires_at) VALUES ('t1', 100)",
+            [],
+        )
+        .unwrap();
+    }
 }

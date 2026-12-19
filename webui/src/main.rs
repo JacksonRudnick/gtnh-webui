@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gtnh_webui::auth::AuthConfig;
+use gtnh_webui::limits::RateLimits;
 use gtnh_webui::{db, ingest_router, site_router, AppState};
 use tokio::net::TcpListener;
 
@@ -45,6 +46,7 @@ async fn main() -> ExitCode {
         auth,
         http,
         mojang_profile_base,
+        limits: RateLimits::new(),
     };
     let ingest_addr = env::var("INGEST_ADDR").unwrap_or_else(|_| "0.0.0.0:8787".to_string());
     let site_addr = env::var("SITE_ADDR").unwrap_or_else(|_| "0.0.0.0:8686".to_string());
